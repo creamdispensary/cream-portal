@@ -1,0 +1,396 @@
+"use server";
+import bcrypt from "bcryptjs";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { isAdmin, requireAdmin, requireManager } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { notify } from "@/lib/notify";
+import { guarded } from "@/lib/safeWrite";
+import { runBackup, tick } from "@/lib/monitor";
+import { raiseAlert } from "@/lib/sentinel";
+import { esc, sendMail } from "@/lib/mailer";
+import { DEFAULT_JC_ZIPS, DEFAULT_PAYROLL_SETTINGS } from "@/lib/payroll";
+import { parseContact } from "@/lib/contact";
+import { savePayrollSettings } from "@/lib/settings";
+import { describeShifts } from "@/lib/shifts";
+import { planSimulation, SIM_NOTE } from "@/lib/simulate";
+import { addDays, fmtDateLong, fmtDateTime, isValidDate, mondayOf, nyLocalToUtc, toNYDate, todayNY } from "@/lib/time";
+
+const back = (path: string, kind: "error" | "ok", msg: string): never =>
+  redirect(`${path}${path.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`);
+
+/** Only allow redirects back into this site. */
+const safeReturn = (v: FormDataEntryValue | null) => { const x = String(v ?? ""); return x.startsWith("/") && !x.startsWith("//") ? x : "/manager/time-off"; };
+
+const dollarsToCents = (s: string) => Math.round(Number(s.replace(/[$,]/g, "")) * 100);
+
+/* ---------- employees (admin only) ---------- */
+const userSchema = z.object({
+  name: z.string().trim().min(1),
+  email: z.string().trim().toLowerCase().email(),
+  scheduleName: z.string().trim().optional(),
+  jobTitle: z.string().trim().default(""),
+  role: z.enum(["EMPLOYEE", "MANAGER", "ADMIN"]),
+  employmentType: z.enum(["FULL_TIME", "PART_TIME"]).default("FULL_TIME"),
+  payType: z.enum(["HOURLY", "SALARY"]),
+  pay: z.string().refine((s) => Number.isFinite(dollarsToCents(s)) && dollarsToCents(s) >= 0, "Pay rate must be a number."),
+});
+
+export async function saveUser(formData: FormData) {
+  const me = await requireManager();
+  const admin = isAdmin(me);
+  const id = String(formData.get("id") ?? "");
+  const input: Record<string, FormDataEntryValue> = Object.fromEntries(formData);
+  if (!admin) { input.pay = "0"; input.role = "EMPLOYEE"; } // placeholders; real values are kept below
+  const p = userSchema.safeParse(input);
+  if (!p.success) back("/manager/employees", "error", p.error.issues[0].message);
+  const d = p.data!;
+  const existing = id ? await prisma.user.findUnique({ where: { id } }) : null;
+  if (id && !existing) back("/manager/employees", "error", "That employee no longer exists.");
+  if (!admin && existing?.role === "ADMIN") back("/manager/employees", "error", "Only an admin can edit an admin account.");
+  const password = String(formData.get("password") ?? "");
+  const contact = parseContact(formData);
+  if (!contact.ok) back("/manager/employees", "error", contact.error);
+  const data = {
+    ...contact.value!,
+    name: d.name,
+    email: d.email,
+    scheduleName: d.scheduleName || null,
+    jobTitle: d.jobTitle,
+    employmentType: d.employmentType,
+    payType: d.payType,
+    canEditEvents: formData.get("canEditEvents") === "on",
+    // pay, access level, PTO and active status are admin-only; managers leave them as they are
+    role: admin ? d.role : existing?.role ?? "EMPLOYEE",
+    payRateCents: admin ? dollarsToCents(d.pay) : existing?.payRateCents ?? 0,
+    ptoEnabled: admin ? formData.get("ptoEnabled") === "on" : existing?.ptoEnabled ?? false,
+    active: admin ? formData.get("active") === "on" || !id : existing?.active ?? true,
+  };
+  try {
+    if (id) {
+      if (password && password.length < 8) back("/manager/employees", "error", "Password must be at least 8 characters.");
+      await prisma.user.update({ where: { id }, data: { ...data, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) } });
+    } else {
+      if (password.length < 8) back("/manager/employees", "error", "Set a temporary password of at least 8 characters.");
+      await prisma.user.create({ data: { ...data, passwordHash: await bcrypt.hash(password, 10) } });
+    }
+  } catch (e: any) {
+    if (e?.code === "P2002") back("/manager/employees", "error", "That email is already in use.");
+    throw e;
+  }
+  revalidatePath("/manager/employees");
+  back("/manager/employees", "ok", `Saved ${d.name}.`);
+}
+
+/** Remove an employee. With no pay history they are deleted; otherwise they are deactivated so payroll reports stay correct. */
+export async function removeUser(formData: FormData) {
+  const me = await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const u = await prisma.user.findUnique({ where: { id }, include: { _count: { select: { timeEntries: true, requests: true, sickLogs: true } } } });
+  if (!u) back("/manager/employees", "error", "That employee no longer exists.");
+  const user = u!;
+  if (user.id === me.id) back("/manager/employees", "error", "You can't remove your own account.");
+  if (user.role === "ADMIN" && user.active && (await prisma.user.count({ where: { role: "ADMIN", active: true } })) <= 1) back("/manager/employees", "error", "That's the only active admin, so it can't be removed.");
+  const hasHistory = user._count.timeEntries + user._count.requests + user._count.sickLogs > 0;
+  if (hasHistory) {
+    await prisma.user.update({ where: { id }, data: { active: false } });
+    revalidatePath("/manager/employees");
+    back("/manager/employees", "ok", `${user.name} was removed from the active list and can no longer sign in. Their hours and pay history are kept for payroll reports.`);
+  }
+  await prisma.user.delete({ where: { id } });
+  revalidatePath("/manager/employees");
+  back("/manager/employees", "ok", `${user.name} was removed.`);
+}
+
+/* ---------- time-off decisions (admin only) ---------- */
+export async function decideRequest(formData: FormData) {
+  const admin = await requireAdmin();
+  const returnTo = safeReturn(formData.get("returnTo"));
+  const id = String(formData.get("id"));
+  const decision = String(formData.get("decision"));
+  const comments = String(formData.get("comments") ?? "").trim();
+  const signature = String(formData.get("signature") ?? "").trim();
+  const received = String(formData.get("dateReceived") ?? "");
+  if (decision !== "APPROVED" && decision !== "DENIED") back(returnTo, "error", "Choose Approved or Denied.");
+  if (signature.length < 2) back(returnTo, "error", "Sign the decision by typing your name.");
+  if (!isValidDate(received)) back(returnTo, "error", "Enter the date received.");
+
+  const req = await prisma.timeOffRequest.findUnique({ where: { id }, include: { user: true, days: { orderBy: { date: "asc" } } } });
+  if (!req || req.status !== "PENDING" || req.cancelStatus === "PENDING") back(returnTo, "error", "That request was already decided or has a cancellation waiting.");
+  const r = req!;
+  await prisma.timeOffRequest.update({
+    where: { id },
+    data: { status: decision, decidedById: admin.id, decidedByName: admin.name, decidedAt: new Date(), managerSignature: signature, managerComments: comments, dateReceived: received },
+  });
+
+  const approved = decision === "APPROVED";
+  const rows = r.days.map((d) => `<tr><td>${esc(fmtDateLong(d.date))}</td><td>${esc(describeShifts(d.shift))}</td><td>${r.user.ptoEnabled ? (d.usePto ? "Yes" : "No") : "-"}</td><td>${esc(d.note || "-")}</td></tr>`).join("");
+  const html = `
+    <p>Hi ${esc(r.user.name)},</p>
+    <p>Your time-off request has been <strong>${approved ? "APPROVED" : "DENIED"}</strong>.</p>
+    <table cellpadding="6" border="1" style="border-collapse:collapse"><tr><th>Day</th><th>Shift</th><th>Use PTO?</th><th>Your note</th></tr>${rows}</table>
+    <p><strong>Your reason:</strong> ${esc(r.reason)}<br>
+    <strong>Submitted 2+ weeks in advance:</strong> ${r.twoWeeksAdvance ? "Yes" : "No"}<br>
+    <strong>Submitted:</strong> ${esc(fmtDateTime(r.submittedAt))}<br>
+    <strong>Your signature:</strong> ${esc(r.employeeSignature)} (${esc(fmtDateTime(r.signedAt))})</p>
+    <hr>
+    <p><strong>Decision:</strong> ${approved ? "Approved" : "Denied"}<br>
+    <strong>Date received:</strong> ${esc(fmtDateLong(received))}<br>
+    <strong>Manager:</strong> ${esc(admin.name)} &mdash; signed: ${esc(signature)}<br>
+    <strong>Manager comments:</strong> ${esc(comments || "None")}</p>
+    <p style="color:#666;font-size:12px">By signing, the employee acknowledged this is a request for time off and that approval is subject to company policy and management's discretion.</p>`;
+  await notify(r.userId, `Time-off request ${approved ? "approved" : "denied"}`, `Your request for ${r.days.map((d) => fmtDateLong(d.date)).join(", ")} was ${approved ? "approved" : "denied"} by ${admin.name}.${comments ? ` Comments: ${comments}` : ""}`);
+  await sendMail({ to: r.user.email, subject: `Your time-off request was ${approved ? "approved" : "denied"}`, html, text: html.replace(/<[^>]+>/g, " ") });
+
+  revalidatePath("/manager/time-off");
+  revalidatePath("/manager");
+  revalidatePath("/");
+  back(returnTo, "ok", `${approved ? "Approved" : "Denied"} ${r.user.name}'s request and emailed them a copy.`);
+}
+
+export async function decideCancel(formData: FormData) {
+  const admin = await requireAdmin();
+  const returnTo = safeReturn(formData.get("returnTo"));
+  const id = String(formData.get("id"));
+  const decision = String(formData.get("decision"));
+  const comments = String(formData.get("comments") ?? "").trim();
+  if (decision !== "APPROVED" && decision !== "DENIED") back(returnTo, "error", "Choose Approve or Deny.");
+  const req = await prisma.timeOffRequest.findUnique({ where: { id }, include: { user: true, days: { orderBy: { date: "asc" } } } });
+  if (!req || req.cancelStatus !== "PENDING") back(returnTo, "error", "That cancellation was already handled.");
+  const r = req!;
+  const approved = decision === "APPROVED";
+  await prisma.timeOffRequest.update({
+    where: { id },
+    data: approved
+      ? { status: "CANCELLED", cancelStatus: "APPROVED", cancelComments: comments, decidedById: admin.id, decidedByName: admin.name, decidedAt: new Date() }
+      : { cancelStatus: "DENIED", cancelComments: comments },
+  });
+  const list = r.days.map((d) => `<li>${esc(fmtDateLong(d.date))} &middot; ${esc(describeShifts(d.shift))}</li>`).join("");
+  const html = `<p>Hi ${esc(r.user.name)},</p>
+    <p>Your request to cancel this time off was <strong>${approved ? "APPROVED. The time off is cancelled and you are back on the schedule" : "DENIED. Your original request stands"}</strong>.</p>
+    <ul>${list}</ul><p><strong>Manager:</strong> ${esc(admin.name)}<br><strong>Comments:</strong> ${esc(comments || "None")}</p>`;
+  await notify(r.userId, `Cancellation ${approved ? "approved" : "denied"}`, approved ? `Your time off for ${r.days.map((d) => fmtDateLong(d.date)).join(", ")} was cancelled. You are back on the schedule.` : `Your request to cancel your time off was denied. The original request stands.${comments ? ` Comments: ${comments}` : ""}`);
+  await sendMail({ to: r.user.email, subject: `Your cancellation request was ${approved ? "approved" : "denied"}`, html, text: html.replace(/<[^>]+>/g, " ") });
+  revalidatePath("/manager/time-off");
+  revalidatePath("/manager");
+  revalidatePath("/");
+  back(returnTo, "ok", `${approved ? "Cancelled" : "Kept"} ${r.user.name}'s time off and emailed them.`);
+}
+
+/** A manager cancels an already-decided (approved) request that is still in the future. */
+export async function cancelDecided(formData: FormData) {
+  const admin = await requireAdmin();
+  const returnTo = safeReturn(formData.get("returnTo"));
+  const id = String(formData.get("id"));
+  const req = await prisma.timeOffRequest.findUnique({ where: { id }, include: { user: true, days: { orderBy: { date: "asc" } } } });
+  if (!req || req.status !== "APPROVED") back(returnTo, "error", "Only approved requests can be cancelled.");
+  const r = req!;
+  const today = todayNY();
+  if (!r.days.some((d) => d.date >= today)) back(returnTo, "error", "That time off is already in the past.");
+  await prisma.timeOffRequest.update({ where: { id }, data: { status: "CANCELLED", cancelStatus: "", decidedById: admin.id, decidedByName: admin.name, decidedAt: new Date(), cancelComments: "Cancelled by manager" } });
+  const dates = r.days.map((d) => fmtDateLong(d.date)).join(", ");
+  await notify(r.userId, "Time off cancelled", `${admin.name} cancelled your approved time off (${dates}). You are back on the schedule for those days.`);
+  const list = r.days.map((d) => `<li>${esc(fmtDateLong(d.date))} &middot; ${esc(describeShifts(d.shift))}</li>`).join("");
+  const html = `<p>Hi ${esc(r.user.name)},</p><p>Your previously approved time off was <strong>CANCELLED</strong> by ${esc(admin.name)}. You are back on the schedule for these days:</p><ul>${list}</ul><p>If you have questions, please talk to your manager.</p>`;
+  await sendMail({ to: r.user.email, subject: "Your approved time off was cancelled", html, text: html.replace(/<[^>]+>/g, " ") });
+  revalidatePath("/manager/time-off");
+  revalidatePath("/");
+  back(returnTo, "ok", `Cancelled ${r.user.name}'s time off and notified them.`);
+}
+
+/* ---------- time cards (either manager tier) ---------- */
+const parseLocal = (s: string): Date | null => {
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/);
+  return m && isValidDate(m[1]) ? nyLocalToUtc(m[1], Number(m[2]), Number(m[3])) : null;
+};
+
+export async function saveTimeEntry(formData: FormData) {
+  const mgr = await requireManager();
+  const id = String(formData.get("id") ?? "");
+  const userId = String(formData.get("userId") ?? "");
+  const returnTo = String(formData.get("returnTo") ?? "/manager/timecards");
+  const cin = parseLocal(String(formData.get("clockIn") ?? ""));
+  const outRaw = String(formData.get("clockOut") ?? "");
+  const cout = outRaw ? parseLocal(outRaw) : null;
+  if (!cin) back(returnTo, "error", "Enter a valid clock-in time.");
+  if (outRaw && !cout) back(returnTo, "error", "Enter a valid clock-out time.");
+  if (cout && cout <= cin!) back(returnTo, "error", "Clock-out must be after clock-in.");
+  const note = String(formData.get("note") ?? "").trim();
+  if (!id && !userId) back(returnTo, "error", "Pick an employee.");
+  const saved = await guarded(
+    { event: "TIME_CARD", userId: userId || undefined, at: cin!, data: { id, by: mgr.name, clockIn: cin!.toISOString(), clockOut: cout?.toISOString() ?? null } },
+    () => id
+      ? prisma.timeEntry.update({ where: { id }, data: { clockIn: cin!, clockOut: cout, note, editedById: mgr.id, editedAt: new Date(), ...(cout ? {} : { alertSent: false }) } })
+      : prisma.timeEntry.create({ data: { userId, clockIn: cin!, clockOut: cout, note: note || "Added by manager", editedById: mgr.id, editedAt: new Date() } }),
+    async (e) => Boolean(await prisma.timeEntry.findUnique({ where: { id: e.id } })),
+  );
+  if (!saved.ok) back(returnTo, "error", "The time card could not be saved. Owners were alerted automatically. Please try again in a minute.");
+  revalidatePath("/manager/timecards");
+  back(returnTo, "ok", "Time card saved.");
+}
+
+export async function markSick(formData: FormData) {
+  const mgr = await requireManager();
+  const userId = String(formData.get("userId") ?? "");
+  const date = String(formData.get("date") ?? "");
+  const hours = Number(formData.get("hours"));
+  const note = String(formData.get("note") ?? "").trim();
+  if (!userId || !isValidDate(date) || !(hours > 0 && hours <= 24)) back("/manager/timecards", "error", "Pick an employee, a date, and hours between 0 and 24.");
+  await prisma.sickLog.create({ data: { userId, date, hours, note, markedById: mgr.id } });
+  revalidatePath("/manager/timecards");
+  back("/manager/timecards", "ok", "Marked sick.");
+}
+
+export async function deleteSick(formData: FormData) {
+  await requireManager();
+  await prisma.sickLog.delete({ where: { id: String(formData.get("id")) } });
+  revalidatePath("/manager/timecards");
+  back("/manager/timecards", "ok", "Sick entry removed.");
+}
+
+/* ---------- testing tools: simulated clock-ins ---------- */
+export async function simulateWeek(formData: FormData) {
+  await requireManager();
+  const returnTo = "/manager/timecards";
+  const weekStart = String(formData.get("weekStart") ?? "");
+  if (!isValidDate(weekStart) || mondayOf(weekStart) !== weekStart) back(returnTo, "error", "Pick a Monday.");
+  const upload = await prisma.scheduleUpload.findFirst({ where: { weekStart }, orderBy: { createdAt: "desc" }, include: { shifts: true } });
+  if (!upload) back(returnTo, "error", `No schedule is posted for the week of ${fmtDateLong(weekStart)}. Upload it under Scheduling first.`);
+  const [users, marks] = await Promise.all([
+    prisma.user.findMany({ where: { active: true } }),
+    prisma.sickLog.findMany({ where: { date: { gte: weekStart, lte: addDays(weekStart, 6) } } }),
+  ]);
+  const day = String(formData.get("day") ?? "");
+  const shifts = day && day >= weekStart && day <= addDays(weekStart, 6) ? upload!.shifts.filter((x: { date: string }) => x.date === day) : upload!.shifts;
+  const plan = planSimulation(shifts, users, marks, weekStart);
+  // replace any earlier simulation for this week, so running it twice never doubles hours
+  const [from, to] = day ? [nyLocalToUtc(day), nyLocalToUtc(addDays(day, 1))] : [nyLocalToUtc(weekStart), nyLocalToUtc(addDays(weekStart, 7))];
+  await prisma.$transaction([
+    prisma.timeEntry.deleteMany({ where: { note: SIM_NOTE, clockIn: { gte: from, lt: to } } }),
+    prisma.timeEntry.createMany({ data: plan.entries.map((e) => ({ userId: e.userId, clockIn: e.clockIn, clockOut: e.clockOut, note: SIM_NOTE })) }),
+  ]);
+  revalidatePath("/manager/timecards");
+  const skipped = plan.skippedNames.length ? ` Skipped (no linked account): ${plan.skippedNames.join(", ")}.` : "";
+  back(`/manager/timecards?start=${weekStart}&end=${addDays(weekStart, 6)}`, "ok", `Simulated ${plan.entries.length} shifts for ${day ? fmtDateLong(day) : `the week of ${fmtDateLong(weekStart)}`}.${skipped}`);
+}
+
+export async function clearSimulated() {
+  await requireManager();
+  const r = await prisma.timeEntry.deleteMany({ where: { note: SIM_NOTE } });
+  revalidatePath("/manager/timecards");
+  back("/manager/timecards", "ok", `Removed ${r.count} simulated time entries.`);
+}
+
+/* ---------- payroll settings (admin only) ---------- */
+export async function savePayroll(formData: FormData) {
+  await requireAdmin();
+  const num = (k: string, d: number) => {
+    const v = Number(formData.get(k));
+    return Number.isFinite(v) && v >= 0 ? v : d;
+  };
+  const pct = (k: keyof typeof DEFAULT_PAYROLL_SETTINGS) => num(k, DEFAULT_PAYROLL_SETTINGS[k] as number * 100) / 100;
+  await savePayrollSettings({
+    overtimeEnabled: formData.get("overtimeEnabled") === "on",
+    otMultiplier: num("otMultiplier", 1.5),
+    sickPaid: formData.get("sickPaid") === "on",
+    ssRate: pct("ssRate"),
+    ssWageBase: num("ssWageBase", DEFAULT_PAYROLL_SETTINGS.ssWageBase),
+    medicareRate: pct("medicareRate"),
+    futaRate: pct("futaRate"),
+    futaWageBase: num("futaWageBase", 7000),
+    njSuiRate: pct("njSuiRate"),
+    njSuiWageBase: num("njSuiWageBase", 44800),
+    njTdiRate: pct("njTdiRate"),
+    njTdiWageBase: num("njTdiWageBase", 44800),
+    workersCompRate: pct("workersCompRate"),
+    otherRate: pct("otherRate"),
+    jcPayrollRate: pct("jcPayrollRate"),
+    jcZips: (String(formData.get("jcZips") ?? "").match(/\d{5}/g) ?? DEFAULT_JC_ZIPS.match(/\d{5}/g)!).join(", "),
+  });
+  back("/manager/settings", "ok", "Payroll settings saved.");
+}
+
+export const todayKey = () => toNYDate(new Date());
+
+/* ---------- posted schedule edits (either manager tier) ---------- */
+const hm = (s: string) => {
+  const m = s.match(/^(\d{2}):(\d{2})$/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+
+export async function saveShift(formData: FormData) {
+  await requireAdmin();
+  const id = String(formData.get("id") ?? "");
+  const date = String(formData.get("date") ?? "");
+  const returnTo = `/manager/schedule?date=${date}`;
+  if (!isValidDate(date)) back("/manager/schedule", "error", "Bad date.");
+  const slot = String(formData.get("slot"));
+  if (!["OPEN", "SHIFT2", "CLOSE"].includes(slot)) back(returnTo, "error", "Pick Open, Shift 2, or Close.");
+  const start = hm(String(formData.get("start") ?? ""));
+  const end = hm(String(formData.get("end") ?? ""));
+  const label = String(formData.get("label") ?? "").trim().slice(0, 100);
+  if ((start === null) !== (end === null)) back(returnTo, "error", "Enter both a start and an end time, or neither (use the note).");
+  if (start === null && !label) back(returnTo, "error", "Enter times or a note.");
+  const userId = String(formData.get("userId") ?? "");
+  const u = userId ? await prisma.user.findUnique({ where: { id: userId } }) : null;
+  const typedName = String(formData.get("name") ?? "").trim();
+  const nameOnSheet = u ? u.scheduleName || u.name : typedName;
+  if (!nameOnSheet) back(returnTo, "error", "Pick an employee.");
+  const data = { date, slot, startMin: start, endMin: end === null ? null : end <= (start ?? 0) ? end + 1440 : end, label: start === null ? label : "", userId: u?.id ?? null, nameOnSheet, jobTitle: u?.jobTitle ?? "" };
+  if (id) await prisma.scheduleShift.update({ where: { id }, data });
+  else {
+    const wk = mondayOf(date);
+    const up = (await prisma.scheduleUpload.findFirst({ where: { weekStart: wk } })) ?? (await prisma.scheduleUpload.create({ data: { weekStart: wk, filename: "Manual edit", uploadedById: (await requireManager()).id } }));
+    await prisma.scheduleShift.create({ data: { ...data, uploadId: up.id } });
+  }
+  revalidatePath("/manager/schedule");
+  back(returnTo, "ok", "Shift saved.");
+}
+
+export async function deleteShift(formData: FormData) {
+  await requireAdmin();
+  const date = String(formData.get("date") ?? "");
+  await prisma.scheduleShift.delete({ where: { id: String(formData.get("id")) } });
+  revalidatePath("/manager/schedule");
+  back(`/manager/schedule?date=${date}`, "ok", "Removed.");
+}
+
+/* ---------- system health (admin only) ---------- */
+export async function sendTestAlert() {
+  const admin = await requireAdmin();
+  const r = await raiseAlert({ key: `test-${Date.now()}`, title: "Test alert from the CREAM portal", detail: `Sent by ${admin.name}. If you can read this, alerts reach you.`, severity: "info", repeatMin: 0 });
+  back("/manager/health", r.delivered.length ? "ok" : "error", r.delivered.length ? `Test alert delivered by: ${r.delivered.join(", ")}.` : "The test alert was NOT delivered by any channel. Set up phone push (NTFY_TOPIC) or Microsoft email.");
+}
+
+export async function backupNow() {
+  await requireAdmin();
+  try {
+    const b = await runBackup();
+    back("/manager/health", "ok", `Backup saved: ${b.file.split("/").pop()} (${Math.round(b.bytes / 1024)} KB)${(await import("@/lib/driveCore")).driveConfigured() ? " and copied to Google Drive" : ""}.`);
+  } catch (e) {
+    if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e;
+    if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e;
+    back("/manager/health", "error", `Backup failed: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
+export async function excelNow() {
+  await requireAdmin();
+  try {
+    const { runExcel } = await import("@/lib/monitor");
+    const b = await runExcel();
+    const { driveConfigured } = await import("@/lib/driveCore");
+    if (driveConfigured()) { const m = await import("@/lib/monitor"); await m.runDrive(); }
+    back("/manager/health", "ok", `Excel saved: ${b.file.split("/").pop()} (${Math.round(b.bytes / 1024)} KB)${(await import("@/lib/driveCore")).driveConfigured() ? " and copied to Google Drive" : ""}.`);
+  } catch (e) {
+    if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e;
+    back("/manager/health", "error", `Excel save failed: ${e instanceof Error ? e.message : e}`);
+  }
+}
+
+export async function runChecksNow() {
+  await requireAdmin();
+  const ok = await tick();
+  back("/manager/health", ok ? "ok" : "error", ok ? "All checks passed." : "A check failed. Alerts were sent; see the list below.");
+}

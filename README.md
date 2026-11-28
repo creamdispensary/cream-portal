@@ -1,0 +1,114 @@
+# CREAM Staff Portal
+
+Time clock, time-off requests, and the Cream calendar in one site for the store computers.
+Next.js 14 · TypeScript · Prisma · Microsoft Graph (Outlook email + calendars).
+
+## Run it locally
+
+```bash
+npm install
+cp .env.example .env        # then set SESSION_SECRET and CRON_SECRET to long random strings
+npx prisma db push          # creates the SQLite dev database
+npm run db:seed             # creates the 8 staff from the schedule (temp password printed)
+npm run dev                 # http://localhost:3000
+npm test                    # 24 unit tests
+```
+
+Seeded logins: `heinrich@cream.online` (Admin), `john@cream.online` (Manager). The other six emails are
+**placeholders**. Pay rates are all $0. Fix both under Manager > Employees before using it for real.
+
+## Production
+
+1. In `prisma/schema.prisma` change `provider = "sqlite"` to `"postgresql"` and set `DATABASE_URL`.
+   (Enums are stored as strings and money as integer cents, so nothing else changes.)
+2. Deploy anywhere that runs Node (Vercel + Neon/Supabase, Railway, a small VPS). Set the env vars in `.env.example`.
+3. Set `NODE_ENV=production` and serve over HTTPS (session cookie is `secure` in production).
+4. Schedule a call every 5-10 minutes to the 10-hour alert endpoint:
+   `curl -H "Authorization: Bearer $CRON_SECRET" https://YOUR-SITE/api/cron/alerts`
+   (Vercel Cron, cron-job.org, or Windows Task Scheduler all work.) The dashboard also checks on every load.
+
+## Connect Outlook (Microsoft 365)
+
+Your `@cream.online` mailboxes are Outlook, so the site uses Microsoft Graph for both email and calendars.
+Someone with Microsoft 365 admin rights needs to do this once:
+
+1. Entra ID (portal.azure.com) > App registrations > New registration ("CREAM Portal").
+2. API permissions > Microsoft Graph > **Application** permissions: `Mail.Send` and `Calendars.Read`. Grant admin consent.
+3. Certificates & secrets > New client secret. Put tenant ID, client ID, and secret in `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`.
+4. **Important:** by default these permissions reach every mailbox in the company. Restrict the app to just
+   `info@` and `events@` with an Exchange Online Application Access Policy
+   (`New-ApplicationAccessPolicy -AccessRight RestrictAccess -AppId <client id> -PolicyScopeGroupId <mail-enabled group containing the two mailboxes> -Description "CREAM portal"`).
+5. Until step 3 is done, emails are saved as status `LOGGED` (visible on Manager > Overview) and the calendar shows a notice.
+
+No admin access? Fallback for the calendar only: publish each Outlook calendar (Calendar settings > Shared calendars >
+Publish a calendar > ICS) and put the links in `CAL_ICS_URLS`. Limitation: recurring events aren't expanded in ICS mode.
+Email still needs Graph (or swap `lib/mailer.ts` for Resend/SendGrid).
+
+## How it behaves
+
+| Who | Can do |
+| --- | --- |
+| Public (no login) | See the calendar: Outlook events + approved time off (names only) |
+| Employee | Clock in/out, see own hours per shift and per pay period, request time off, see own pending requests, see the posted schedule |
+| Manager (tier 2) | Everything visible: all hours/labor, all requests with reasons, sick call-outs. Can edit time cards, mark sick, and edit days on a posted schedule. **Cannot** upload schedules, approve requests, manage employees/pay rates, or change payroll settings |
+| Admin manager (tier 1) | All of the above + upload schedules, approve/deny (with signature + email to employee), manage employees and pay, payroll settings |
+
+- Staff are signed out after 5 idle minutes (shared computers). Sessions last 10 hours.
+- A shift open 10+ hours emails info@ (cc John, Nicole, Heinrich) once.
+- Pay periods are 14 days, anchored on Nov 2, 2026 (Nov 16-29 is the current one; Nov 30-Dec 13 is next).
+- Calendar colors: gold = store events, green = approved time off, amber = pending (requester + managers), red = sick (managers), blue = scheduled shifts (signed-in staff).
+
+## Calendar, PTO and events
+
+- Time-off days: employees tick **Full day** or any of Opening / Mid-day / Closing. If PTO is enabled on their profile they also answer "Use PTO? Yes/No" per day.
+- The submission date is set automatically and shown to managers (email + Time Off page) and to the employee under My requests.
+- Days off: on a posted day, anyone on that week's schedule with no shift shows as a purple dashed "Day off" (signed-in staff only).
+- Events: managers, and employees with "Can add and edit calendar events" on their profile, get **+ Add event**. Events are gold with a star, separate from blue work shifts.
+
+## Schedule PDF format (what the parser expects)
+
+One page per week. Header `Year: 2026` and `Week: November 30 - December 6`. Seven day blocks (Monday..Sunday), each with employee
+columns (name over role) and rows `Open / Shift 2 / Close`. A time range in a cell (`08:30am-4:30pm`) is a shift; text without times
+(e.g. `Break Coverage / As Needed`) is posted as a note. **Gray = unavailable, black = approved time off.**
+Employees are matched by "Name on the schedule PDF" (set per employee). The parser reads the PDF directly (no AI guessing) and
+shows a preview; days that already have a posted schedule ask before being overridden.
+
+## Payroll estimate assumptions (edit under Payroll Settings)
+
+2026 defaults: Social Security 6.2% to $184,500 · Medicare 1.45% · FUTA 0.6% on first $7,000 · NJ UI + Workforce funds 2.8% on first $44,800
+(new-employer rate) · NJ employer TDI 0.5% (new-employer rate). Replace the NJ rates with your NJDOL notice. Hourly staff get 1.5x after 40 hrs in a
+Mon-Sun week; salary = annual / 26 per pay period; sick hours are paid. Workers' comp and other costs are optional % fields (default 0).
+Year-to-date wages are computed from time cards so the wage-base caps kick in. This is a budgeting estimate, not a payroll filing.
+
+## Known gaps
+
+- Time-off approvals live in this site's calendar; they are not written back to the Outlook calendar.
+- Signature is a typed name plus timestamp and the acknowledgement checkbox (stored with the request).
+- Not yet run end-to-end against a database in the build sandbox. See "First-run checklist".
+
+## First-run checklist
+
+1. Sign in as Heinrich > Manager > Employees: fix emails, set pay rates and "Name on the schedule PDF".
+2. Manager > Schedule Upload: upload `tests/fixtures/CREAM_Schedule.pdf`, check the preview, post it, confirm it shows on the calendar.
+3. Clock in/out as an employee; confirm hours show on the dashboard and Manager > Hours & Labor.
+4. Submit a time-off request as an employee; approve it as Admin; confirm the email (Manager > Overview > Recent emails) and the green calendar entry.
+5. Add a missed punch that is 10+ hours old and open; hit `/api/cron/alerts` with the secret; confirm the alert email row.
+
+## Reliability (what protects the data from malfunctions)
+
+- **Journal**: every clock-in/out, time-card save and time-off request is written to `data/journal-YYYY-MM.jsonl` (plain files, outside the database) before it is saved, then marked ok or failed. `npm run reconcile` lists punches that never reached the database; `npm run reconcile -- --apply` restores them.
+- **Read-back check**: after saving, the app reads the record back. If it is not there, that counts as a failure.
+- **Instant alerts**: any failed save, or a failing health check, alerts you on every channel you set up (phone push via ntfy, Microsoft email, optional Slack/Teams webhook). The employee sees a clear message instead of a silent failure.
+- **Health checks every minute**: database write + read-back, journal folder writable, disk space, database integrity (every 30 min), backups current.
+- **Backups**: a consistent snapshot every hour (`BACKUP_EVERY_MIN`), newest 48 plus one per day for 30 days, optional second copy in `BACKUP_COPY_DIR`. SQLite only; for production Postgres use the host's managed backups with point-in-time recovery.
+- **Watchdog**: set `HEALTHCHECKS_URL` (free at healthchecks.io). The app pings it each minute while healthy; if the pings stop (site down, computer asleep, internet out) the service alerts you. A site that is down cannot alert by itself, which is why this outside check exists.
+- **Admin page**: Manager > System Health shows status, last backup, recent alerts, and has Test alert / Back up now buttons. `GET /api/health?token=CRON_SECRET` is available for outside uptime monitors when the site is hosted online.
+
+## Excel copy of your data
+The site rebuilds `data/exports/cream-data-latest.xlsx` every hour (plus one dated copy per day, last 90 kept) with sheets for Clock-ins, Time Off, PTO & Sick, Schedule, Schedule Changes (only edits saved to the main calendar), Hours & Labor (every pay period) and Employees. If it ever fails to save, you get the same alert as a failed punch. Admins can also download a fresh copy from Hours & Labor ("Download Excel") or press "Save Excel now" on System Health. Settings: `EXCEL_EVERY_MIN`, `EXPORT_DIR`; if `BACKUP_COPY_DIR` is set a second copy goes to its `exports/` folder.
+
+## Schedule edits are a draft until you Save
+In Scheduling > Edit Weekly Schedule, edits are held as unsaved changes (a yellow bar shows the count). Nothing reaches the main calendar, payroll or PTO hours until you click "Save schedule changes". "Discard changes" throws them away; "Review list" lets you undo one at a time. Drafts survive a refresh.
+
+## Jersey City payroll tax and employee addresses
+Payroll Settings has a Jersey City payroll tax rate (1%) and the list of Jersey City zip codes. Each employee's home address is entered under Employees (or by the employee under My profile). Employees whose zip is not on the list are charged 1% of gross pay as an employer cost; residents are exempt; employees with no zip are flagged on Hours & Labor and not taxed. Employees can edit only their phone, address, email and password under "My profile".

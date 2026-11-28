@@ -1,0 +1,215 @@
+// Local dev: sqlite. Production: change provider to "postgresql" (no other schema changes needed;
+// enums are stored as strings and money as integer cents so the schema is portable).
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  scheduleName String? // name as it appears on the weekly schedule PDF, e.g. "John W."
+  jobTitle     String   @default("") // Security | BudTend. | Manager (as printed on the schedule)
+  role         String   @default("EMPLOYEE") // EMPLOYEE | MANAGER (full visibility) | ADMIN (main admin: approves)
+  payType      String   @default("HOURLY") // HOURLY | SALARY
+  payRateCents Int      @default(0) // HOURLY: cents/hour. SALARY: annual salary in cents
+  employmentType String @default("FULL_TIME") // FULL_TIME | PART_TIME
+  active       Boolean  @default(true)
+  ptoEnabled   Boolean  @default(false) // employee may mark requested days as PTO
+  canEditEvents Boolean @default(false) // may add/edit calendar events (managers can always)
+  phone        String   @default("")
+  addrLine1    String   @default("")
+  addrLine2    String   @default("")
+  addrCity     String   @default("")
+  addrState    String   @default("")
+  addrZip      String   @default("")
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  timeEntries TimeEntry[]
+  requests    TimeOffRequest[] @relation("Requester")
+  sickLogs    SickLog[]        @relation("SickEmployee")
+  notifications Notification[]
+}
+
+model TimeEntry {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  clockIn    DateTime
+  clockOut   DateTime?
+  note       String    @default("")
+  editedById String?
+  editedAt   DateTime?
+  alertSent  Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, clockIn])
+}
+
+model SickLog {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation("SickEmployee", fields: [userId], references: [id])
+  date        String // YYYY-MM-DD
+  hours       Float
+  kind        String   @default("SICK") // SICK | PTO (both paid) | NO_SHOW | REQUESTED_OFF (0 hours)
+  slot        String   @default("") // OPEN | SHIFT2 | CLOSE when applied to one scheduled shift; empty = whole day
+  note        String   @default("")
+  markedById  String
+  createdAt   DateTime @default(now())
+
+  @@index([userId, date])
+}
+
+model TimeOffRequest {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation("Requester", fields: [userId], references: [id])
+  status           String   @default("PENDING") // PENDING | APPROVED | DENIED | CANCELLED
+  cancelStatus     String   @default("") // "" | PENDING (employee asked to cancel) | DENIED
+  cancelRequestedAt DateTime?
+  cancelComments   String   @default("")
+  submittedAt      DateTime @default(now())
+  requestDate      String // the mandatory date field on the form (YYYY-MM-DD)
+  twoWeeksAdvance  Boolean  @default(false)
+  reason           String
+  employeeSignature String
+  signedAt         DateTime
+  dateReceived     String? // set by manager
+  decidedById      String?
+  decidedByName    String?
+  decidedAt        DateTime?
+  managerSignature String?
+  managerComments  String   @default("")
+  days             TimeOffDay[]
+
+  @@index([status])
+}
+
+model TimeOffDay {
+  id        String         @id @default(cuid())
+  requestId String
+  request   TimeOffRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  date      String // YYYY-MM-DD
+  shift     String // "FULL" or a comma list of OPEN,MID,CLOSE
+  usePto    Boolean        @default(false)
+  note      String   @default("")
+
+  @@index([date])
+}
+
+model ScheduleUpload {
+  id           String          @id @default(cuid())
+  weekStart    String // YYYY-MM-DD (Monday)
+  filename     String
+  uploadedById String
+  createdAt    DateTime        @default(now())
+  shifts       ScheduleShift[]
+}
+
+model ScheduleShift {
+  id          String         @id @default(cuid())
+  uploadId    String
+  upload      ScheduleUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  date        String // YYYY-MM-DD
+  userId      String?
+  nameOnSheet String
+  jobTitle    String
+  slot        String // OPEN | SHIFT2 | CLOSE
+  startMin    Int? // minutes after midnight
+  endMin      Int?
+  label       String   @default("") // free-text cells like "Break Coverage / As Needed"
+  col         Int      @default(0) // column position on the PDF so the week board keeps the same order
+
+  @@index([date])
+}
+
+model EmailLog {
+  id        String   @id @default(cuid())
+  to        String
+  cc        String   @default("")
+  subject   String
+  body      String
+  status    String // SENT | LOGGED | FAILED
+  error     String   @default("")
+  createdAt DateTime @default(now())
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+model CalendarEvent {
+  id          String   @id @default(cuid())
+  title       String
+  date        String // YYYY-MM-DD (first day)
+  endDate     String // YYYY-MM-DD (last day; same as date for one-day events)
+  allDay      Boolean  @default(true)
+  startMin    Int?
+  endMin      Int?
+  notes       String   @default("")
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([date])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  createdAt DateTime  @default(now())
+  seenAt    DateTime?
+
+  @@index([userId, seenAt])
+}
+
+model SystemStatus {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model AlertLog {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  key       String
+  severity  String
+  title     String
+  detail    String
+  delivered String   @default("")
+}
+
+/// Edits made in the weekly editor that are not on the main calendar until a manager clicks Save.
+model ScheduleDraftOp {
+  id          String   @id @default(cuid())
+  weekStart   String
+  body        String // validated edit request, JSON
+  summary     String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@index([weekStart, createdAt])
+}
+
+/// Log of schedule changes that were actually posted to the main calendar (feeds the Excel export).
+model ScheduleChange {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  weekStart String
+  date      String
+  employee  String
+  summary   String
+  savedBy   String
+
+  @@index([createdAt])
+}

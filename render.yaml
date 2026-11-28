@@ -1,0 +1,60 @@
+# Render Blueprint: web service + Postgres database + a small disk for the journal/alert logs.
+services:
+  - type: web
+    name: cream-portal
+    runtime: node
+    region: virginia
+    plan: starter            # needed for the always-on monitor and a persistent disk
+    buildCommand: npm install --include=dev && node scripts/set-provider.js postgresql && npx prisma db push && npm run build
+    startCommand: npm start
+    healthCheckPath: /login
+    disk:
+      name: cream-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cream-db
+          property: connectionString
+      - key: DATA_DIR
+        value: /var/data
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: APP_URL
+        sync: false          # your site address, e.g. https://cream-portal.onrender.com
+      - key: MAIL_FROM
+        value: info@cream.online
+      - key: ALERT_TO
+        value: info@cream.online
+      - key: ALERT_CC
+        value: John@cream.online,Nicole@cream.online,heinrich@cream.online
+      - key: CAL_MAILBOXES
+        value: info@cream.online,events@cream.online
+      - key: MS_TENANT_ID
+        sync: false
+      - key: MS_CLIENT_ID
+        sync: false
+      - key: MS_CLIENT_SECRET
+        sync: false
+      - key: NTFY_TOPIC
+        sync: false
+      - key: HEALTHCHECKS_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REFRESH_TOKEN
+        sync: false
+      - key: DRIVE_FOLDER_ID
+        value: 1QUUIg4nK-dkc0rK1FYgnJDN0H42erGp9   # the CREAM Drive folder
+
+databases:
+  - name: cream-db
+    region: virginia
+    plan: basic-256mb        # paid plan: keeps daily backups and does not expire
