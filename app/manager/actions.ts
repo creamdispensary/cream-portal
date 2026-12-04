@@ -10,10 +10,12 @@ import { guarded } from "@/lib/safeWrite";
 import { runBackup, tick } from "@/lib/monitor";
 import { raiseAlert } from "@/lib/sentinel";
 import { esc, sendMail } from "@/lib/mailer";
+import { emailNote, mailRequesterAndManagers } from "@/lib/timeOffMail";
 import { DEFAULT_JC_ZIPS, DEFAULT_PAYROLL_SETTINGS } from "@/lib/payroll";
 import { parseContact } from "@/lib/contact";
 import { savePayrollSettings } from "@/lib/settings";
 import { describeShifts } from "@/lib/shifts";
+import { saveNoteToDrive } from "@/lib/shiftAlerts";
 import { planSimulation, SIM_NOTE } from "@/lib/simulate";
 import { addDays, fmtDateLong, fmtDateTime, isValidDate, mondayOf, nyLocalToUtc, toNYDate, todayNY } from "@/lib/time";
 
@@ -127,13 +129,12 @@ export async function decideRequest(formData: FormData) {
   const approved = decision === "APPROVED";
   const rows = r.days.map((d) => `<tr><td>${esc(fmtDateLong(d.date))}</td><td>${esc(describeShifts(d.shift))}</td><td>${r.user.ptoEnabled ? (d.usePto ? "Yes" : "No") : "-"}</td><td>${esc(d.note || "-")}</td></tr>`).join("");
   const html = `
-    <p>Hi ${esc(r.user.name)},</p>
-    <p>Your time-off request has been <strong>${approved ? "APPROVED" : "DENIED"}</strong>.</p>
-    <table cellpadding="6" border="1" style="border-collapse:collapse"><tr><th>Day</th><th>Shift</th><th>Use PTO?</th><th>Your note</th></tr>${rows}</table>
-    <p><strong>Your reason:</strong> ${esc(r.reason)}<br>
+    <p>The time-off request from <strong>${esc(r.user.name)}</strong> has been <strong>${approved ? "APPROVED" : "DENIED"}</strong>.</p>
+    <table cellpadding="6" border="1" style="border-collapse:collapse"><tr><th>Day</th><th>Shift</th><th>Use PTO?</th><th>Note</th></tr>${rows}</table>
+    <p><strong>Reason:</strong> ${esc(r.reason)}<br>
     <strong>Submitted 2+ weeks in advance:</strong> ${r.twoWeeksAdvance ? "Yes" : "No"}<br>
     <strong>Submitted:</strong> ${esc(fmtDateTime(r.submittedAt))}<br>
-    <strong>Your signature:</strong> ${esc(r.employeeSignature)} (${esc(fmtDateTime(r.signedAt))})</p>
+    <strong>Employee signature:</strong> ${esc(r.employeeSignature)} (${esc(fmtDateTime(r.signedAt))})</p>
     <hr>
     <p><strong>Decision:</strong> ${approved ? "Approved" : "Denied"}<br>
     <strong>Date received:</strong> ${esc(fmtDateLong(received))}<br>
@@ -141,12 +142,12 @@ export async function decideRequest(formData: FormData) {
     <strong>Manager comments:</strong> ${esc(comments || "None")}</p>
     <p style="color:#666;font-size:12px">By signing, the employee acknowledged this is a request for time off and that approval is subject to company policy and management's discretion.</p>`;
   await notify(r.userId, `Time-off request ${approved ? "approved" : "denied"}`, `Your request for ${r.days.map((d) => fmtDateLong(d.date)).join(", ")} was ${approved ? "approved" : "denied"} by ${admin.name}.${comments ? ` Comments: ${comments}` : ""}`);
-  await sendMail({ to: r.user.email, subject: `Your time-off request was ${approved ? "approved" : "denied"}`, html, text: html.replace(/<[^>]+>/g, " ") });
+  const mailStatus = await mailRequesterAndManagers(r.user.email, `Time-off request ${approved ? "APPROVED" : "DENIED"}: ${r.user.name}`, html);
 
   revalidatePath("/manager/time-off");
   revalidatePath("/manager");
   revalidatePath("/");
-  back(returnTo, "ok", `${approved ? "Approved" : "Denied"} ${r.user.name}'s request and emailed them a copy.`);
+  back(returnTo, "ok", `${approved ? "Approved" : "Denied"} ${r.user.name}'s request. ${emailNote(mailStatus)}`);
 }
 
 export async function decideCancel(formData: FormData) {
@@ -167,15 +168,14 @@ export async function decideCancel(formData: FormData) {
       : { cancelStatus: "DENIED", cancelComments: comments },
   });
   const list = r.days.map((d) => `<li>${esc(fmtDateLong(d.date))} &middot; ${esc(describeShifts(d.shift))}</li>`).join("");
-  const html = `<p>Hi ${esc(r.user.name)},</p>
-    <p>Your request to cancel this time off was <strong>${approved ? "APPROVED. The time off is cancelled and you are back on the schedule" : "DENIED. Your original request stands"}</strong>.</p>
+  const html = `<p>The request from <strong>${esc(r.user.name)}</strong> to cancel this time off was <strong>${approved ? "APPROVED. The time off is cancelled and you are back on the schedule" : "DENIED. Your original request stands"}</strong>.</p>
     <ul>${list}</ul><p><strong>Manager:</strong> ${esc(admin.name)}<br><strong>Comments:</strong> ${esc(comments || "None")}</p>`;
   await notify(r.userId, `Cancellation ${approved ? "approved" : "denied"}`, approved ? `Your time off for ${r.days.map((d) => fmtDateLong(d.date)).join(", ")} was cancelled. You are back on the schedule.` : `Your request to cancel your time off was denied. The original request stands.${comments ? ` Comments: ${comments}` : ""}`);
-  await sendMail({ to: r.user.email, subject: `Your cancellation request was ${approved ? "approved" : "denied"}`, html, text: html.replace(/<[^>]+>/g, " ") });
+  const cancelMail = await mailRequesterAndManagers(r.user.email, `Cancellation ${approved ? "APPROVED" : "DENIED"}: ${r.user.name}`, html);
   revalidatePath("/manager/time-off");
   revalidatePath("/manager");
   revalidatePath("/");
-  back(returnTo, "ok", `${approved ? "Cancelled" : "Kept"} ${r.user.name}'s time off and emailed them.`);
+  back(returnTo, "ok", `${approved ? "Cancelled" : "Kept"} ${r.user.name}'s time off. ${emailNote(cancelMail)}`);
 }
 
 /** A manager cancels an already-decided (approved) request that is still in the future. */
@@ -192,11 +192,11 @@ export async function cancelDecided(formData: FormData) {
   const dates = r.days.map((d) => fmtDateLong(d.date)).join(", ");
   await notify(r.userId, "Time off cancelled", `${admin.name} cancelled your approved time off (${dates}). You are back on the schedule for those days.`);
   const list = r.days.map((d) => `<li>${esc(fmtDateLong(d.date))} &middot; ${esc(describeShifts(d.shift))}</li>`).join("");
-  const html = `<p>Hi ${esc(r.user.name)},</p><p>Your previously approved time off was <strong>CANCELLED</strong> by ${esc(admin.name)}. You are back on the schedule for these days:</p><ul>${list}</ul><p>If you have questions, please talk to your manager.</p>`;
-  await sendMail({ to: r.user.email, subject: "Your approved time off was cancelled", html, text: html.replace(/<[^>]+>/g, " ") });
+  const html = `<p>The previously approved time off for <strong>${esc(r.user.name)}</strong> was <strong>CANCELLED</strong> by ${esc(admin.name)}. ${esc(r.user.name)} is back on the schedule for these days:</p><ul>${list}</ul>`;
+  const cdMail = await mailRequesterAndManagers(r.user.email, `Approved time off CANCELLED: ${r.user.name}`, html);
   revalidatePath("/manager/time-off");
   revalidatePath("/");
-  back(returnTo, "ok", `Cancelled ${r.user.name}'s time off and notified them.`);
+  back(returnTo, "ok", `Cancelled ${r.user.name}'s time off. ${emailNote(cdMail)}`);
 }
 
 /* ---------- time cards (either manager tier) ---------- */
@@ -363,6 +363,17 @@ export async function sendTestAlert() {
   back("/manager/health", r.delivered.length ? "ok" : "error", r.delivered.length ? `Test alert delivered by: ${r.delivered.join(", ")}.` : "The test alert was NOT delivered by any channel. Set up phone push (NTFY_TOPIC) or Microsoft email.");
 }
 
+/** Sends a real email to the signed-in admin (and Cc all managers) so Microsoft email can be proven working. */
+export async function sendTestEmail() {
+  const admin = await requireAdmin();
+  const status = await mailRequesterAndManagers(
+    admin.email,
+    "Test email from the CREAM portal",
+    `<p>This is a test sent by <strong>${esc(admin.name)}</strong>. If you can read it, time-off emails will reach you: the person asking gets one, and every manager gets a copy.</p>`,
+  );
+  back("/manager/health", status === "SENT" ? "ok" : "error", status === "SENT" ? `Test email sent to ${admin.email} and the other managers.` : emailNote(status));
+}
+
 export async function backupNow() {
   await requireAdmin();
   try {
@@ -393,4 +404,32 @@ export async function runChecksNow() {
   await requireAdmin();
   const ok = await tick();
   back("/manager/health", ok ? "ok" : "error", ok ? "All checks passed." : "A check failed. Alerts were sent; see the list below.");
+}
+
+/* ---------- break alerts (any manager) ---------- */
+/** Answer "is it approved that this employee took no break?". "no" creates the Note To File right away and saves it to Drive. */
+export async function decideBreakCheck(formData: FormData) {
+  const me = await requireManager();
+  const id = String(formData.get("id") ?? "");
+  const approve = String(formData.get("answer")) === "yes";
+  const bc = await prisma.breakCheck.findUnique({ where: { id }, include: { user: true } });
+  if (!bc) back("/manager/breaks", "error", "That alert no longer exists.");
+  if (bc!.status !== "PENDING") back("/manager/breaks", "error", `Already answered (${bc!.status === "APPROVED" ? "approved" : "not approved"}).`);
+  // claim it first so two managers answering at the same moment cannot create two notes
+  const claimed = await prisma.breakCheck.updateMany({
+    where: { id, status: "PENDING" },
+    data: { status: approve ? "APPROVED" : "DENIED", decidedById: me.id, decidedByName: me.name, decidedAt: new Date() },
+  });
+  if (claimed.count === 0) back("/manager/breaks", "error", "Another manager just answered this one.");
+  revalidatePath("/manager/breaks");
+  if (approve) back("/manager/breaks", "ok", `Approved: no note needed for ${bc!.user.name}.`);
+  const r = await saveNoteToDrive(id);
+  back("/manager/breaks", r.ok ? "ok" : "error", `Not approved. ${r.message}`);
+}
+
+export async function retryBreakNote(formData: FormData) {
+  await requireManager();
+  const r = await saveNoteToDrive(String(formData.get("id") ?? ""));
+  revalidatePath("/manager/breaks");
+  back("/manager/breaks", r.ok ? "ok" : "error", r.message);
 }

@@ -8,6 +8,7 @@ const poppins = Poppins({ subsets: ["latin"], weight: ["400", "500", "600", "700
 import IdleLogout from "@/components/IdleLogout";
 import { logout } from "./actions";
 import { getCurrentUser, isManager } from "@/lib/auth";
+import Icon from "@/components/Icon";
 
 export const metadata: Metadata = { title: "CREAM Staff Portal", description: "Time clock, time off, and calendar" };
 export const dynamic = "force-dynamic";
@@ -20,18 +21,18 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <header className="top">
           <Link href="/" className="brand" aria-label="CREAM home"><img src="/cream-logo.png" alt="Cream" /></Link>
           <nav>
-            <Link href="/">Dashboard</Link>
-            {user && isManager(user) && <Link href="/manager">Manager</Link>}
+            <Link href="/"><Icon name="home" size={18} />Home</Link>
+            {user && isManager(user) && <Link href="/manager"><Icon name="grid" size={18} />Manager</Link>}
           </nav>
           <div className="who">
             {user ? (
               <>
-                <Link href="/account/profile" className="who-link">My profile</Link>
-                <span>{user.name} · {user.role === "ADMIN" ? "Admin" : user.role === "MANAGER" ? "Manager" : "Staff"}</span>
-                <form action={logout}><button className="gold" style={{ padding: ".3rem .8rem", fontSize: ".9rem" }}>Sign out</button></form>
+                <Link href="/account/profile" className="who-link"><Icon name="user" size={16} />My profile</Link>
+                <span className="who-name">{user.name} · {user.role === "ADMIN" ? "Admin" : user.role === "MANAGER" ? "Manager" : "Staff"}</span>
+                <form action={logout}><button className="gold" style={{ padding: ".3rem .9rem", fontSize: ".9rem", minHeight: 38 }}><Icon name="logout" size={16} />Sign out</button></form>
               </>
             ) : (
-              <Link href="/login" className="btn gold" style={{ padding: ".3rem .8rem" }}>Staff sign in</Link>
+              <Link href="/login" className="btn gold" style={{ padding: ".3rem .9rem", minHeight: 38 }}><Icon name="login" size={16} />Staff sign in</Link>
             )}
           </div>
         </header>

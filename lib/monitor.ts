@@ -5,10 +5,11 @@ import { backupName, pruneList } from "./backupPlan";
 import { clearAlert, DATA_DIR, raiseAlert } from "./sentinel";
 import { saveExcelToDisk, EXPORT_DIR } from "./excel";
 import { dumpDatabase } from "./dbDump";
-import { driveConfigured } from "./driveCore";
-import { syncToDrive } from "./drive";
+import { dailyName, dbName, DRIVE_FOLDERS, driveConfigured, MASTER_NAME } from "./driveCore";
+import { KEEP_DEFAULT, syncToDrive, type DriveItem } from "./drive";
 import { readFile } from "fs/promises";
 import { todayNY } from "./time";
+import { runShiftAlerts } from "./shiftAlerts";
 
 const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, "backups");
 const BACKUP_EVERY_MIN = Number(process.env.BACKUP_EVERY_MIN ?? 60);
@@ -48,7 +49,12 @@ export async function runExcel() {
   return r;
 }
 
-/** Copies the Excel file (and once a day a full database dump) into the Google Drive folder. */
+/**
+ * Keeps the Google Drive folder tidy:
+ *   Master Data/            one file, "CREAM Master Data.xlsx", replaced in place every hour
+ *   Backups/Daily Excel Copies/   one dated copy per day (newest 30 kept)
+ *   Backups/Database (for restore)/ one full database dump per day (newest 60 kept)
+ */
 export async function runDrive() {
   const now = new Date();
   const day = todayNY(now);
@@ -56,16 +62,19 @@ export async function runDrive() {
   const xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   const prev = await getStatus("lastDrive");
   const lastDay = prev ? (JSON.parse(prev).day as string) : "";
-  const files = [{ name: "cream-data-latest.xlsx", data: latest, mime: xlsx }];
+  const oldLayout = !prev || JSON.parse(prev).layout !== 2; // first run with the folder layout also makes today's backups
+  const items: DriveItem[] = [{ folder: DRIVE_FOLDERS.master, name: MASTER_NAME, data: latest, mime: xlsx }];
   let dump = "";
-  if (lastDay !== day) {
-    files.push({ name: `cream-data-${day}.xlsx`, data: latest, mime: xlsx });
+  if (lastDay !== day || oldLayout) {
+    items.push({ folder: DRIVE_FOLDERS.daily, name: dailyName(day), data: latest, mime: xlsx });
     const d = await dumpDatabase(now);
-    files.push({ name: `cream-db-${day}.json.gz`, data: d.buf, mime: "application/gzip" });
-    dump = ` + database dump (${d.rows} rows)`;
+    items.push({ folder: DRIVE_FOLDERS.db, name: dbName(day), data: d.buf, mime: "application/gzip" });
+    dump = ` + today's backups (database ${d.rows} rows)`;
   }
-  const n = await syncToDrive(files, [{ prefix: "cream-data-", n: 90 }, { prefix: "cream-db-", n: 60 }]);
-  await setStatus("lastDrive", JSON.stringify({ at: now.toISOString(), day: lastDay !== day ? day : lastDay, note: `${files.length} file(s)${dump}, ${n} in folder` }));
+  const counts = await syncToDrive(items, KEEP_DEFAULT);
+  const dailyN = counts[DRIVE_FOLDERS.daily];
+  const dbN = counts[DRIVE_FOLDERS.db];
+  await setStatus("lastDrive", JSON.stringify({ at: now.toISOString(), layout: 2, day, note: `master file updated${dump}${dailyN !== undefined ? `; ${dailyN} daily copies, ${dbN ?? "?"} database copies kept` : ""}` }));
 }
 
 async function check(key: string, title: string, fn: () => Promise<string | null>) {
@@ -149,6 +158,9 @@ export async function tick(): Promise<boolean> {
       return null;
     }));
   }
+
+  // shift alerts: still clocked in 4h after the shift, and the 8am "no break" question
+  results.push(await check("shift-alerts", "Shift alerts are not working", async () => { await runShiftAlerts(); return null; }));
 
   const ok = results.every(Boolean);
   const hc = process.env.HEALTHCHECKS_URL;

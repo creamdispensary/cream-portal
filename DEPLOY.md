@@ -49,13 +49,14 @@ GOOGLE_CLIENT_ID='paste-id' GOOGLE_CLIENT_SECRET='paste-secret' npm run drive-au
 ```
 It prints a link. Open it, choose the Google account whose Drive should hold the files, and approve (if Google warns the app is unverified, choose Advanced > continue; it is your own app). Terminal then prints `GOOGLE_REFRESH_TOKEN=...`.
 6. In Render > the web service > Environment, set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_REFRESH_TOKEN`, and save (it restarts).
-7. In the site: Manager > **System Health** > "Save Excel now". The "Google Drive copy" line should say it uploaded, and `cream-data-latest.xlsx` appears in that Drive folder.
+7. In the site: Manager > **System Health** > "Save Excel now". The "Google Drive copy" line should say it uploaded, and a **Master Data** folder appears in that Drive folder holding `CREAM Master Data.xlsx`.
 
 ## 5. Optional: your own address
 Render > the web service > Settings > Custom Domains > add e.g. `staff.cream.online`, then add the CNAME record it shows at your DNS provider. Then update `APP_URL`.
 
 ## What gets copied to Drive
-- `cream-data-latest.xlsx`: replaced every hour with all clock-ins, time off, PTO, sick, schedules, schedule changes, hours & labor, employees.
-- `cream-data-YYYY-MM-DD.xlsx`: one per day (last 90 kept).
-- `cream-db-YYYY-MM-DD.json.gz`: complete dump of every table, one per day (last 60 kept). It includes password hashes, so treat that Drive folder as private. This is the file used to rebuild the database if the host ever loses it.
-If an upload fails you get the same alert as a failed punch.
+Inside your CREAM folder the site keeps three labeled folders (it creates them itself):
+- **Master Data / `CREAM Master Data.xlsx`**: ONE file, replaced in place every hour (never a new file per action). Sheets: *By Pay Period* (one line per pay period), *By Month* (hours, sick, PTO and time off per employee per month), then Clock-ins, Time Off, PTO & Sick, Schedule, Schedule Changes, Hours & Labor and Employees, newest first, with Pay period and Month columns you can filter on.
+- **Backups / Daily Excel Copies**: one dated copy of the master file per day (last 30 kept).
+- **Backups / Database (for restore)**: `CREAM Database - YYYY-MM-DD.json.gz`, a complete dump of every table, one per day (last 60 kept). It includes password hashes, so treat the Drive folder as private. This is the file used to rebuild the database if the host ever loses it.
+Loose files from the first version (`cream-data-*.xlsx`, `cream-db-*.json.gz`) are tidied automatically on the first run: the old "latest" file goes to the Drive trash and dated ones move into the backup folders.

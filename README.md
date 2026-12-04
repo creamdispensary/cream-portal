@@ -38,7 +38,8 @@ Someone with Microsoft 365 admin rights needs to do this once:
 4. **Important:** by default these permissions reach every mailbox in the company. Restrict the app to just
    `info@` and `events@` with an Exchange Online Application Access Policy
    (`New-ApplicationAccessPolicy -AccessRight RestrictAccess -AppId <client id> -PolicyScopeGroupId <mail-enabled group containing the two mailboxes> -Description "CREAM portal"`).
-5. Until step 3 is done, emails are saved as status `LOGGED` (visible on Manager > Overview) and the calendar shows a notice.
+5. Until step 3 is done, emails are saved as status `LOGGED` (listed under Manager > System Health > Emails, marked NOT SENT) and the calendar shows a notice. After step 3, use **System Health > Send a test email** to prove it works.
+6. Time-off emails (submitted, approved, denied, cancellation requested/decided, manager cancelled) always go **To the person who asked and Cc every active Manager and Admin**.
 
 No admin access? Fallback for the calendar only: publish each Outlook calendar (Calendar settings > Shared calendars >
 Publish a calendar > ICS) and put the links in `CAL_ICS_URLS`. Limitation: recurring events aren't expanded in ICS mode.
@@ -105,10 +106,19 @@ Year-to-date wages are computed from time cards so the wage-base caps kick in. T
 - **Admin page**: Manager > System Health shows status, last backup, recent alerts, and has Test alert / Back up now buttons. `GET /api/health?token=CRON_SECRET` is available for outside uptime monitors when the site is hosted online.
 
 ## Excel copy of your data
-The site rebuilds `data/exports/cream-data-latest.xlsx` every hour (plus one dated copy per day, last 90 kept) with sheets for Clock-ins, Time Off, PTO & Sick, Schedule, Schedule Changes (only edits saved to the main calendar), Hours & Labor (every pay period) and Employees. If it ever fails to save, you get the same alert as a failed punch. Admins can also download a fresh copy from Hours & Labor ("Download Excel") or press "Save Excel now" on System Health. Settings: `EXCEL_EVERY_MIN`, `EXPORT_DIR`; if `BACKUP_COPY_DIR` is set a second copy goes to its `exports/` folder.
+The site rebuilds `data/exports/cream-data-latest.xlsx` every hour (plus one dated copy per day, last 90 kept) with sheets for By Pay Period, By Month, Clock-ins, Time Off, PTO & Sick, Schedule, Schedule Changes (only edits saved to the main calendar), Hours & Labor (every pay period, newest first) and Employees. If it ever fails to save, you get the same alert as a failed punch. Admins can also download a fresh copy from Hours & Labor ("Download Excel") or press "Save Excel now" on System Health. Settings: `EXCEL_EVERY_MIN`, `EXPORT_DIR`; if `BACKUP_COPY_DIR` is set a second copy goes to its `exports/` folder.
 
 ## Schedule edits are a draft until you Save
 In Scheduling > Edit Weekly Schedule, edits are held as unsaved changes (a yellow bar shows the count). Nothing reaches the main calendar, payroll or PTO hours until you click "Save schedule changes". "Discard changes" throws them away; "Review list" lets you undo one at a time. Drafts survive a refresh.
 
 ## Jersey City payroll tax and employee addresses
 Payroll Settings has a Jersey City payroll tax rate (1%) and the list of Jersey City zip codes. Each employee's home address is entered under Employees (or by the employee under My profile). Employees whose zip is not on the list are charged 1% of gross pay as an employer cost; residents are exempt; employees with no zip are flagged on Hours & Labor and not taxed. Employees can edit only their phone, address, email and password under "My profile".
+
+
+## Shift alerts (managers)
+Both alerts go to every active Manager/Admin (one email, plus a popup on their dashboard). They run inside the site every minute and also when `/api/cron/alerts` is called, so keep that 5-minute ping (cron-job.org) if the host can go to sleep.
+
+1. **Still clocked in 4 hours after the shift**: when someone has not clocked out 4 hours after the end of their scheduled shift (from the posted schedule), managers are told they may have forgotten to clock out, or may still be working. Once per punch. The older 10-hour alert still runs too.
+2. **No break (8am next morning)**: for anyone scheduled 6+ hours who worked at least 6 hours and never clocked out for 20+ minutes during the shift and back in, managers are asked at 8am New York time the next day: *is it approved that they took no break?* Answer under **Manager > Break Alerts**. **Approved** just records it. **Not approved** immediately creates a Note To File (PDF) and saves it in Drive at `Notes to File/<Employee name>/Note to File - <date> - No break taken.pdf`. If Drive is down the note is retried every 10 minutes and can be opened from the page.
+   - Not asked about: salaried staff, days with no punches, days worked under 6 hours, or someone still clocked in (checked again later, up to 3 days back).
+   - If the site was off at 8am, it asks as soon as it is back (up to 3 days back). It never asks about days before this was switched on.

@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { submitTimeOff } from "@/app/actions";
+import Icon from "./Icon";
 
 type Code = "OPEN" | "MID" | "CLOSE";
 type Day = { date: string; shifts: Code[]; usePto: boolean; note: string };
@@ -60,12 +61,12 @@ export default function TimeOffForm({ today, minDate, ptoEnabled }: { today: str
 
   return (
     <form onSubmit={openAck}>
-      {done && <div className="msg ok">Request submitted. A manager will review it; you'll get an email with the decision.</div>}
+      {done && <div className="msg ok">Request sent! A manager will review it, and you'll get an email with their answer.</div>}
       {error && <div className="msg error">{error}</div>}
       <label htmlFor="pickday">Day(s) you want off</label>
       <div className="row">
         <input id="pickday" type="date" min={minDate} value={pick} onChange={(e) => setPick(e.target.value)} />
-        <button type="button" className="ghost" onClick={addDay} disabled={!pick}>Add day</button>
+        <button type="button" className="ghost" onClick={addDay} disabled={!pick}><Icon name="plus" size={18} />Add day</button>
       </div>
       {days.length > 0 && (
         <table style={{ marginTop: ".6rem" }}>
@@ -91,7 +92,7 @@ export default function TimeOffForm({ today, minDate, ptoEnabled }: { today: str
                   </td>
                 )}
                 <td><input value={d.note} maxLength={500} onChange={(e) => upd(i, { note: e.target.value })} style={{ width: "100%" }} aria-label={`Note for ${d.date}`} /></td>
-                <td><button type="button" className="ghost" onClick={() => setDays(days.filter((_, j) => j !== i))}>Remove</button></td>
+                <td><button type="button" className="ghost" onClick={() => setDays(days.filter((_, j) => j !== i))}><Icon name="x" size={16} />Remove</button></td>
               </tr>
             ))}
           </tbody>
@@ -100,7 +101,7 @@ export default function TimeOffForm({ today, minDate, ptoEnabled }: { today: str
       <p><label className="inline"><input type="checkbox" checked={twoWeeks} onChange={(e) => setTwoWeeks(e.target.checked)} /> Is this request being submitted at least 2 weeks in advance?</label></p>
       <label htmlFor="reason">Additional Information (reason) *</label>
       <textarea id="reason" required value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} />
-      <p><button type="submit">OK</button></p>
+      <p><button type="submit"><Icon name="send" size={18} />Continue</button></p>
 
       <dialog ref={dlg}>
         <h3 style={{ marginTop: 0 }}>Acknowledgement</h3>
@@ -109,7 +110,7 @@ export default function TimeOffForm({ today, minDate, ptoEnabled }: { today: str
         <input id="sig" value={signature} onChange={(e) => setSignature(e.target.value)} style={{ width: "100%" }} autoComplete="off" />
         <p><label className="inline"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} /> I have read and agree to the above.</label></p>
         <div className="row">
-          <button type="button" disabled={busy || !agree || signature.trim().length < 2} onClick={submit}>{busy ? "Submitting…" : "Sign & submit"}</button>
+          <button type="button" disabled={busy || !agree || signature.trim().length < 2} onClick={submit}><Icon name="check" size={18} />{busy ? "Sending…" : "Sign & send"}</button>
           <button type="button" className="ghost" onClick={() => dlg.current?.close()}>Cancel</button>
         </div>
       </dialog>

@@ -8,7 +8,8 @@ import { z } from "zod";
 import { checkLongShifts } from "@/lib/alerts";
 import { createSession, destroySession, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { esc, sendMail } from "@/lib/mailer";
+import { esc } from "@/lib/mailer";
+import { mailRequesterAndManagers } from "@/lib/timeOffMail";
 import { guarded } from "@/lib/safeWrite";
 import { describeShifts, normalizeShifts } from "@/lib/shifts";
 import { addDays, fmtDateLong, fmtDateTime, isValidDate, todayNY } from "@/lib/time";
@@ -126,19 +127,18 @@ export async function submitTimeOff(input: TimeOffInput): Promise<{ ok: boolean;
   );
   if (!saved.ok) return { ok: false, error: "We could not save your request. Managers were alerted automatically. Please tell a manager." };
 
-  // let the approver know a request is waiting, with the submission date
-  const to = process.env.ALERT_TO ?? "info@cream.online";
+  // confirmation to the requester + heads-up to every manager (one email, requester in To, managers in Cc)
   const rows = days
     .map((x) => `<tr><td>${esc(fmtDateLong(x.date))}</td><td>${esc(describeShifts(x.shift))}</td>${u.ptoEnabled ? `<td>${x.usePto ? "Yes" : "No"}</td>` : ""}<td>${esc(x.note || "-")}</td></tr>`)
     .join("");
   const html = `
-    <p><strong>${esc(u.name)}</strong> submitted a time-off request.</p>
+    <p><strong>${esc(u.name)}</strong> submitted a time-off request. It is <strong>waiting for approval</strong>.</p>
     <p><strong>Submitted:</strong> ${esc(fmtDateTime(now))}<br>
     <strong>Submitted 2+ weeks in advance:</strong> ${d.twoWeeks ? "Yes" : "No"}</p>
     <table cellpadding="6" border="1" style="border-collapse:collapse"><tr><th>Day</th><th>Shift</th>${u.ptoEnabled ? "<th>Use PTO?</th>" : ""}<th>Note</th></tr>${rows}</table>
     <p><strong>Reason:</strong> ${esc(d.reason)}</p>
-    <p>Review it in the portal under Manager &gt; Time Off.</p>`;
-  await sendMail({ to, subject: `Time-off request from ${u.name} (submitted ${fmtDateLong(today)})`, html, text: html.replace(/<[^>]+>/g, " ") });
+    <p>${esc(u.name)} will get another email when it is approved or denied. Managers can review it in the portal under Manager &gt; Time Off.</p>`;
+  await mailRequesterAndManagers(u.email, `Time-off request submitted: ${u.name} (${fmtDateLong(today)})`, html);
   revalidatePath("/");
   return { ok: true };
 }
@@ -150,10 +150,9 @@ export async function requestCancel(formData: FormData) {
   if (!r || r.userId !== u.id) redirect("/?error=Request+not+found.");
   if (!["PENDING", "APPROVED"].includes(r!.status) || r!.cancelStatus === "PENDING") redirect("/?error=That+request+can%27t+be+cancelled.");
   await prisma.timeOffRequest.update({ where: { id }, data: { cancelStatus: "PENDING", cancelRequestedAt: new Date(), cancelComments: "" } });
-  const to = process.env.ALERT_TO ?? "info@cream.online";
   const list = r!.days.map((d) => `<li>${esc(fmtDateLong(d.date))} &middot; ${esc(describeShifts(d.shift))}</li>`).join("");
-  const html = `<p><strong>${esc(u.name)}</strong> asked to <strong>cancel</strong> a time-off request (currently ${r!.status.toLowerCase()}).</p><ul>${list}</ul><p>Approve or deny it on the portal Dashboard under Time-off requests.</p>`;
-  await sendMail({ to, subject: `Cancellation request from ${u.name}`, html, text: html.replace(/<[^>]+>/g, " ") });
+  const html = `<p><strong>${esc(u.name)}</strong> asked to <strong>cancel</strong> a time-off request (currently ${r!.status.toLowerCase()}).</p><ul>${list}</ul><p>An admin can approve or deny it on the portal Dashboard under Time-off requests.</p>`;
+  await mailRequesterAndManagers(u.email, `Cancellation requested: ${u.name}`, html);
   revalidatePath("/");
   redirect("/?ok=Cancellation+sent+to+your+managers+for+approval.");
 }

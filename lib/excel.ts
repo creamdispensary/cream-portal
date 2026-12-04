@@ -3,6 +3,7 @@ import { mkdir, readdir, rename, unlink } from "fs/promises";
 import path from "path";
 import { prisma } from "./db";
 import { excelFileName, payPeriodsBetween, pruneExcel } from "./excelPlan";
+import { monthKey, monthLabel, periodLabel, rollupByMonth } from "./excelRollup";
 import { jcStatus } from "./jc";
 import { entryMinutes } from "./payroll";
 import { buildReport } from "./reports";
@@ -50,27 +51,67 @@ export async function buildWorkbook(now = new Date()): Promise<ExcelJS.Workbook>
   [
     "CREAM staff portal data export",
     `Created ${fmtDateTime(now)} (New York time). This file is rebuilt automatically; it is a copy, the website is the master record.`,
-    "Sheets: Clock-ins, Time Off, PTO & Sick, Schedule, Schedule Changes, Hours & Labor (one block per pay period), Employees.",
+    "Sheets: By Pay Period (one line per pay period), By Month (attendance per employee per month), Clock-ins, Time Off, PTO & Sick, Schedule, Schedule Changes, Hours & Labor (every employee, per pay period), Employees. Newest first; the Pay period and Month columns let you filter.",
+    "Pay and overtime are worked out per pay period (overtime is weekly, so a month cannot be split cleanly). By Month shows plain clock hours, sick/PTO hours and approved time-off days.",
     "Schedule Changes lists only edits that were saved to the main calendar.",
     "Hours & Labor figures are estimates (see Payroll Settings in the portal). Jersey City payroll tax = 1% of gross for employees whose home zip is not a Jersey City zip.",
   ].forEach((l, i) => { const r = info.addRow([l]); if (i === 0) r.font = { bold: true, size: 14 }; });
 
+  // pay periods + reports first, so the summary sheets can sit at the front
+  const today = todayNY(now);
+  const periods = payPeriodsBetween(entries[0] ? toNYDate(entries[0].clockIn) : today, today);
+  const reports = [] as { p: (typeof periods)[number]; r: Awaited<ReturnType<typeof buildReport>> }[];
+  for (const p of periods) reports.push({ p, r: await buildReport(p, now) });
+  const approvedOff = requests.filter((q) => q.status === "APPROVED").flatMap((q) => q.days.map((d) => ({ name: q.user.name, date: d.date })));
+
+  const byPeriod = sheet(wb, "By Pay Period", [
+    { h: "Pay period", w: 24 }, { h: "Status", w: 9 }, { h: "Employees paid", w: 14 }, { h: "Hours worked", w: 12, fmt: "0.00" }, { h: "OT hours", w: 9, fmt: "0.00" }, { h: "Sick hours", w: 10, fmt: "0.00" }, { h: "PTO hours", w: 10, fmt: "0.00" },
+    { h: "Gross pay", w: 13, fmt: MONEY }, { h: "Employer taxes", w: 14, fmt: MONEY }, { h: "Jersey City payroll tax", w: 15, fmt: MONEY }, { h: "Total labor", w: 13, fmt: MONEY }, { h: "Clock-ins", w: 10 }, { h: "Approved time-off days", w: 16 },
+  ], [...reports].reverse().map(({ p, r }) => [
+    `${p.start} to ${p.end}`, p.end < today ? "Closed" : "Open", r.rows.filter((x) => x.pay.grossCents > 0).length,
+    Math.round((r.totals.workedMin / 60) * 100) / 100, Math.round((r.totals.otMin / 60) * 100) / 100, r.totals.sickHours, r.totals.ptoHours,
+    cents(r.totals.grossCents), cents(r.totals.taxCents), cents(r.totals.jcCents), cents(r.totals.laborCents),
+    entries.filter((e) => { const d = toNYDate(e.clockIn); return d >= p.start && d <= p.end; }).length,
+    approvedOff.filter((d) => d.date >= p.start && d.date <= p.end).length,
+  ]));
+  byPeriod.getColumn(1).font = { bold: true };
+
+  const months = rollupByMonth({
+    entries: entries.map((e) => ({ name: e.user.name, date: toNYDate(e.clockIn), minutes: entryMinutes(e, now) })),
+    sick: sick.map((x) => ({ name: x.user.name, date: x.date, kind: x.kind, hours: x.hours })),
+    offDays: approvedOff,
+  });
+  const mrows: (string | number | null)[][] = [];
+  for (const mk of [...new Set(months.map((m) => m.month))]) {
+    const rows = months.filter((m) => m.month === mk);
+    for (const m of rows) mrows.push([monthLabel(m.month), m.name, m.hours, m.daysWorked, m.sickHours, m.ptoHours, m.timeOffDays]);
+    const sum = (f: (m: (typeof rows)[number]) => number) => Math.round(rows.reduce((a, m) => a + f(m), 0) * 100) / 100;
+    mrows.push([monthLabel(mk), "TOTAL", sum((m) => m.hours), null, sum((m) => m.sickHours), sum((m) => m.ptoHours), sum((m) => m.timeOffDays)]);
+  }
+  const byMonth = sheet(wb, "By Month", [
+    { h: "Month", w: 18 }, { h: "Employee", w: 22 }, { h: "Hours worked", w: 13, fmt: "0.00" }, { h: "Days worked", w: 12 }, { h: "Sick hours", w: 10, fmt: "0.00" }, { h: "PTO hours", w: 10, fmt: "0.00" }, { h: "Approved time-off days", w: 20 },
+  ], mrows);
+  byMonth.eachRow((row) => { if (row.getCell(2).value === "TOTAL") row.font = { bold: true }; });
+
   sheet(wb, "Clock-ins", [
-    { h: "Employee", w: 22 }, { h: "Date", w: 12 }, { h: "Clock in", w: 11 }, { h: "Clock out", w: 11 }, { h: "Hours", w: 9, fmt: "0.00" }, { h: "Still clocked in?", w: 15 }, { h: "Edited by manager?", w: 17 }, { h: "Note", w: 40 },
-  ], entries.map((e) => [e.user.name, toNYDate(e.clockIn), t(e.clockIn), t(e.clockOut), Math.round((entryMinutes(e, now) / 60) * 100) / 100, e.clockOut ? "" : "Yes", e.editedAt ? "Yes" : "", e.note]));
+    { h: "Employee", w: 22 }, { h: "Date", w: 12 }, { h: "Pay period", w: 24 }, { h: "Month", w: 16 }, { h: "Clock in", w: 11 }, { h: "Clock out", w: 11 }, { h: "Hours", w: 9, fmt: "0.00" }, { h: "Still clocked in?", w: 15 }, { h: "Edited by manager?", w: 17 }, { h: "Note", w: 40 },
+  ], [...entries].reverse().map((e) => { const d = toNYDate(e.clockIn); return [e.user.name, d, periodLabel(d), monthLabel(monthKey(d)), t(e.clockIn), t(e.clockOut), Math.round((entryMinutes(e, now) / 60) * 100) / 100, e.clockOut ? "" : "Yes", e.editedAt ? "Yes" : "", e.note]; }));
 
   sheet(wb, "Time Off", [
-    { h: "Employee", w: 22 }, { h: "Status", w: 12 }, { h: "Submitted", w: 18 }, { h: "Day(s) off", w: 36 }, { h: "Shifts", w: 18 }, { h: "Uses PTO?", w: 11 }, { h: "Reason", w: 40 }, { h: "Decided by", w: 18 }, { h: "Decided at", w: 18 }, { h: "Manager comments", w: 36 }, { h: "Cancellation", w: 16 },
-  ], requests.map((r) => [
-    r.user.name, r.status, fmtDateTime(r.submittedAt), r.days.map((d) => d.date).join(", "),
-    r.days.map((d) => (d.shift === "FULL" ? "Full day" : d.shift)).join(" | "), r.days.some((d) => d.usePto) ? "Yes" : "", r.reason,
-    r.decidedByName ?? "", r.decidedAt ? fmtDateTime(r.decidedAt) : "", r.managerComments, r.cancelStatus === "PENDING" ? "Requested" : r.cancelStatus === "DENIED" ? "Denied" : r.status === "CANCELLED" ? "Cancelled" : "",
-  ]));
+    { h: "Employee", w: 22 }, { h: "Status", w: 12 }, { h: "Submitted", w: 18 }, { h: "Day(s) off", w: 36 }, { h: "Pay period (first day)", w: 24 }, { h: "Month (first day)", w: 16 }, { h: "Shifts", w: 18 }, { h: "Uses PTO?", w: 11 }, { h: "Reason", w: 40 }, { h: "Decided by", w: 18 }, { h: "Decided at", w: 18 }, { h: "Manager comments", w: 36 }, { h: "Cancellation", w: 16 },
+  ], [...requests].reverse().map((r) => {
+    const first = r.days[0]?.date ?? "";
+    return [
+      r.user.name, r.status, fmtDateTime(r.submittedAt), r.days.map((d) => d.date).join(", "), first ? periodLabel(first) : "", first ? monthLabel(monthKey(first)) : "",
+      r.days.map((d) => (d.shift === "FULL" ? "Full day" : d.shift)).join(" | "), r.days.some((d) => d.usePto) ? "Yes" : "", r.reason,
+      r.decidedByName ?? "", r.decidedAt ? fmtDateTime(r.decidedAt) : "", r.managerComments, r.cancelStatus === "PENDING" ? "Requested" : r.cancelStatus === "DENIED" ? "Denied" : r.status === "CANCELLED" ? "Cancelled" : "",
+    ];
+  }));
 
   const nameOf = new Map(users.map((u) => [u.id, u.name]));
   sheet(wb, "PTO & Sick", [
-    { h: "Employee", w: 22 }, { h: "Date", w: 12 }, { h: "Type", w: 16 }, { h: "Hours", w: 9, fmt: "0.00" }, { h: "Shift", w: 10 }, { h: "Note", w: 40 }, { h: "Marked by", w: 20 }, { h: "Recorded", w: 18 },
-  ], sick.map((s) => [s.user.name, s.date, ({ SICK: "Sick", PTO: "PTO", NO_SHOW: "No show", REQUESTED_OFF: "Requested off" } as Record<string, string>)[s.kind] ?? s.kind, s.hours, s.slot ? slotName(s.slot) : "Whole day", s.note, nameOf.get(s.markedById) ?? "", fmtDateTime(s.createdAt)]));
+    { h: "Employee", w: 22 }, { h: "Date", w: 12 }, { h: "Pay period", w: 24 }, { h: "Month", w: 16 }, { h: "Type", w: 16 }, { h: "Hours", w: 9, fmt: "0.00" }, { h: "Shift", w: 10 }, { h: "Note", w: 40 }, { h: "Marked by", w: 20 }, { h: "Recorded", w: 18 },
+  ], [...sick].reverse().map((s) => [s.user.name, s.date, periodLabel(s.date), monthLabel(monthKey(s.date)), ({ SICK: "Sick", PTO: "PTO", NO_SHOW: "No show", REQUESTED_OFF: "Requested off" } as Record<string, string>)[s.kind] ?? s.kind, s.hours, s.slot ? slotName(s.slot) : "Whole day", s.note, nameOf.get(s.markedById) ?? "", fmtDateTime(s.createdAt)]));
 
   sheet(wb, "Schedule", [
     { h: "Date", w: 12 }, { h: "Employee", w: 22 }, { h: "Job title", w: 14 }, { h: "Shift", w: 10 }, { h: "Start", w: 10 }, { h: "End", w: 10 }, { h: "Hours", w: 8, fmt: "0.00" }, { h: "Status / note", w: 34 },
@@ -87,11 +128,9 @@ export async function buildWorkbook(now = new Date()): Promise<ExcelJS.Workbook>
     ...changes.map((c) => [fmtDateTime(c.createdAt), c.weekStart, c.date, c.employee, c.summary, c.savedBy]),
   ]);
 
-  // Hours & Labor: one row per employee per pay period
-  const periods = payPeriodsBetween(entries[0] ? toNYDate(entries[0].clockIn) : todayNY(now), todayNY(now));
+  // Hours & Labor: one row per employee per pay period (newest period first)
   const hl: (string | number | null)[][] = [];
-  for (const p of periods) {
-    const r = await buildReport(p, now);
+  for (const { p, r } of [...reports].reverse()) {
     for (const x of r.rows) {
       hl.push([`${p.start} to ${p.end}`, x.name, x.jobTitle, x.payType === "SALARY" ? "Salary" : "Hourly", cents(x.payRateCents), Math.round((x.pay.workedMin / 60) * 100) / 100, Math.round((x.pay.otMin / 60) * 100) / 100, x.pay.sickHours, x.pay.ptoHours, cents(x.pay.grossCents), cents(x.taxes.socialSecurity), cents(x.taxes.medicare), cents(x.taxes.futa), cents(x.taxes.njSui), cents(x.taxes.njTdi), cents(x.taxes.workersComp + x.taxes.other), x.zip, x.jc === "resident" ? "Yes" : x.jc === "nonresident" ? "No" : "Unknown", cents(x.taxes.jcPayroll), cents(x.taxes.total), cents(x.laborCents)]);
     }

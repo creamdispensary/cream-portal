@@ -1,4 +1,5 @@
 import { checkLongShifts } from "@/lib/alerts";
+import { runShiftAlerts } from "@/lib/shiftAlerts";
 import { prisma } from "@/lib/db";
 import { entryMinutes } from "@/lib/payroll";
 import { fmtDateTime, fmtDuration } from "@/lib/time";
@@ -8,6 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function Overview() {
   const now = new Date();
   await checkLongShifts(now);
+  await runShiftAlerts(now).catch(() => {});
   const [open, emails] = await Promise.all([
     prisma.timeEntry.findMany({ where: { clockOut: null }, include: { user: true }, orderBy: { clockIn: "asc" } }),
     prisma.emailLog.findMany({ orderBy: { createdAt: "desc" }, take: 8 }),

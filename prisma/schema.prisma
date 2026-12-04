@@ -35,6 +35,7 @@ model User {
   requests    TimeOffRequest[] @relation("Requester")
   sickLogs    SickLog[]        @relation("SickEmployee")
   notifications Notification[]
+  breakChecks BreakCheck[]
 }
 
 model TimeEntry {
@@ -46,7 +47,8 @@ model TimeEntry {
   note       String    @default("")
   editedById String?
   editedAt   DateTime?
-  alertSent  Boolean   @default(false)
+  alertSent  Boolean   @default(false) // the 10-hour "still clocked in" email went out
+  overstayAlertSent Boolean @default(false) // the "4 hours past the scheduled end" alert went out
   createdAt  DateTime  @default(now())
 
   @@index([userId, clockIn])
@@ -212,4 +214,27 @@ model ScheduleChange {
   savedBy   String
 
   @@index([createdAt])
+}
+
+/// One row per employee-day that needs a manager's answer: scheduled 6+ hours but no 20-minute break was recorded.
+model BreakCheck {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          String // YYYY-MM-DD, the shift day
+  scheduledMin  Int // minutes on the schedule that day
+  workedMin     Int // minutes actually clocked that day
+  detail        String    @default("") // plain-English summary of the punches
+  status        String    @default("PENDING") // PENDING | APPROVED | DENIED
+  alertedAt     DateTime? // when the 8am email/popup went out
+  decidedById   String?
+  decidedByName String    @default("")
+  decidedAt     DateTime?
+  noteStatus    String    @default("") // "" | SAVED | FAILED  (Note To File in Google Drive; only for DENIED)
+  noteError     String    @default("")
+  noteFile      String    @default("")
+  createdAt     DateTime  @default(now())
+
+  @@unique([userId, date])
+  @@index([status])
 }

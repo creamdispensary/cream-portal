@@ -13,14 +13,21 @@ import { entryMinutes } from "@/lib/payroll";
 import { fmtDateLong, fmtDateTime, fmtDuration, fmtHours, fmtTime, payPeriodFor, rangeBoundsUtc, shiftPayPeriod, toNYDate, todayNY } from "@/lib/time";
 import { requestCancel } from "./actions";
 import { checkLongShifts } from "@/lib/alerts";
+import { checkOverstays } from "@/lib/shiftAlerts";
+import Icon from "@/components/Icon";
 
 export const dynamic = "force-dynamic";
+
+function nyHour() {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hour12: false }).format(new Date())) % 24;
+}
+function greeting() { const h = nyHour(); return h < 12 ? "Rise and shine" : h < 17 ? "Good afternoon" : "Good evening"; }
 
 export default async function Home({ searchParams }: { searchParams: { pp?: string; error?: string; ok?: string } }) {
   const user = await getCurrentUser();
   const today = todayNY();
   const now = new Date();
-  if (user) await checkLongShifts(now); // cheap safety net in addition to the cron route
+  if (user) { await checkLongShifts(now); await checkOverstays(now).catch(() => {}); } // cheap safety net in addition to the monitor and cron route
 
   const notices = user ? await prisma.notification.findMany({ where: { userId: user.id, seenAt: null }, orderBy: { createdAt: "asc" } }) : [];
   let clock: React.ReactNode = (
@@ -42,16 +49,16 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
     clock = (
       <>
         <ClockPanel sinceISO={open?.clockIn.toISOString() ?? null} sinceLabel={open ? fmtDateTime(open.clockIn) : null} />
-        <h3 style={{ marginTop: "1.4rem" }}>My hours: pay period {fmtDateLong(period.start)} to {fmtDateLong(period.end)}</h3>
+        <h3 style={{ marginTop: "1.4rem" }}><Icon name="chart" size={20} />My hours: pay period {fmtDateLong(period.start)} to {fmtDateLong(period.end)}</h3>
         <p className="row" style={{ gap: ".6rem" }}>
-          <Link className="btn ghost" href={`/?pp=${offset - 1}`}>‹ Earlier</Link>
-          {offset < 0 && <Link className="btn ghost" href={`/?pp=${offset + 1}`}>Later ›</Link>}
-          {offset < 0 && <Link className="btn ghost" href="/">Current</Link>}
+          <Link className="btn ghost" href={`/?pp=${offset - 1}`}><Icon name="left" size={18} />Earlier</Link>
+          {offset < 0 && <Link className="btn ghost" href={`/?pp=${offset + 1}`}>Later<Icon name="right" size={18} className="r" /></Link>}
+          {offset < 0 && <Link className="btn ghost" href="/"><Icon name="clock" size={18} />This pay period</Link>}
         </p>
         <table>
           <thead><tr><th>Date</th><th>In</th><th>Out</th><th className="num">Hours</th></tr></thead>
           <tbody>
-            {entries.length === 0 && <tr><td colSpan={4} className="muted">No shifts in this pay period.</td></tr>}
+            {entries.length === 0 && <tr><td colSpan={4} className="muted">No shifts yet this pay period.</td></tr>}
             {entries.map((e) => (
               <tr key={e.id}>
                 <td>{fmtDateLong(toNYDate(e.clockIn))}</td>
@@ -69,8 +76,8 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
     timeOff = (
       <>
         <TimeOffForm today={today} minDate={today} ptoEnabled={user.ptoEnabled} />
-        <h3 style={{ marginTop: "1.4rem" }}>My requests</h3>
-        {requests.length === 0 ? <p className="muted">No requests yet.</p> : (
+        <h3 style={{ marginTop: "1.4rem" }}><Icon name="list" size={20} />My requests</h3>
+        {requests.length === 0 ? <p className="muted">Nothing here yet. Your time-off requests will show up here.</p> : (
           <table>
             <thead><tr><th>Submitted</th><th>Days</th><th>Status</th><th>Manager comments</th><th></th></tr></thead>
             <tbody>
@@ -98,14 +105,23 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
 
   return (
     <>
+      {user && (
+        <div className="hello">
+          <span className="badge-star" aria-hidden><Icon name="star" size={34} /></span>
+          <div>
+            <h1>{greeting()}, {user.name.split(" ")[0]}!</h1>
+            <p>Here's everything you need for today. Let's do this.</p>
+          </div>
+        </div>
+      )}
       <Flash error={searchParams.error} ok={searchParams.ok} />
       <NoticePopup notices={notices.map((n: { id: string; title: string; body: string; createdAt: Date }) => ({ id: n.id, title: n.title, body: n.body, when: fmtDateTime(n.createdAt) }))} />
       {user && isManager(user) && <TimeOffQueue me={user} returnTo="/" />}
-      {!(user && user.payType === "SALARY") && <><section className="card"><h2>Time Clock</h2>{clock}</section>
+      {!(user && user.payType === "SALARY") && <><section className="card"><h2><Icon name="clock" size={22} />Time Clock</h2>{clock}</section>
       <hr className="sep" /></>}
-      <section className="card"><h2>Request Time Off</h2>{timeOff}</section>
+      <section className="card"><h2><Icon name="palm" size={22} />Request Time Off</h2>{timeOff}</section>
       <hr className="sep" />
-      <section className="card"><h2>Cream Calendar</h2><CalendarView today={today} /></section>
+      <section className="card"><h2><Icon name="calendar" size={22} />Cream Calendar</h2><CalendarView today={today} /></section>
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { driveConfigured } from "@/lib/driveCore";
 import Flash from "@/components/Flash";
-import { backupNow, excelNow, runChecksNow, sendTestAlert } from "../actions";
+import { backupNow, excelNow, runChecksNow, sendTestAlert, sendTestEmail } from "../actions";
+import { graphConfigured } from "@/lib/mailer";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getStatus } from "@/lib/monitor";
@@ -17,7 +18,7 @@ const ago = (iso: string | null) => {
 
 export default async function Health({ searchParams }: { searchParams: { error?: string; ok?: string } }) {
   await requireAdmin();
-  const [beat, okTick, backupRaw, alerts, lastPunch, excelRaw, driveRaw] = await Promise.all([
+  const [beat, okTick, backupRaw, alerts, lastPunch, excelRaw, driveRaw, mails] = await Promise.all([
     getStatus("heartbeat"),
     getStatus("lastOkTick"),
     getStatus("lastBackup"),
@@ -25,6 +26,7 @@ export default async function Health({ searchParams }: { searchParams: { error?:
     prisma.timeEntry.findFirst({ orderBy: { createdAt: "desc" } }),
     getStatus("lastExcel"),
     getStatus("lastDrive"),
+    prisma.emailLog.findMany({ orderBy: { createdAt: "desc" }, take: 12 }),
   ]);
   const drive = driveRaw ? (JSON.parse(driveRaw) as { at: string; note: string }) : null;
   const excel = excelRaw ? (JSON.parse(excelRaw) as { at: string; file: string; bytes: number }) : null;
@@ -53,6 +55,7 @@ export default async function Health({ searchParams }: { searchParams: { error?:
           <form action={excelNow}><button className="ghost">Save Excel now</button></form>
           <form action={backupNow}><button className="ghost">Back up now</button></form>
           <form action={sendTestAlert}><button>Send a test alert</button></form>
+          <form action={sendTestEmail}><button>Send a test email</button></form>
         </div>
       </section>
 
@@ -66,6 +69,21 @@ export default async function Health({ searchParams }: { searchParams: { error?:
           <li>Outside watchdog (healthchecks.io): <strong>{ch.healthcheck ? "on, it alerts you if this site stops" : "off"}</strong></li>
         </ul>
         <p className="muted">The watchdog matters most: if the whole site or computer goes down it cannot send its own alert, so an outside service notices the missing heartbeat.</p>
+      </section>
+
+      <section className="card">
+        <h2>Emails</h2>
+        {!graphConfigured() && <div className="msg error">Microsoft email is NOT connected, so no email is being sent. Time-off emails are only being saved in the list below (status LOGGED). Follow "Connect Outlook" in the README to turn them on.</div>}
+        <p className="muted">Every time-off email goes to the person who asked, with all active managers copied.</p>
+        <table>
+          <thead><tr><th>When</th><th>To</th><th>Cc</th><th>Subject</th><th>Status</th></tr></thead>
+          <tbody>
+            {mails.length === 0 && <tr><td colSpan={5} className="muted">No emails yet.</td></tr>}
+            {mails.map((m: { id: string; createdAt: Date; to: string; cc: string; subject: string; status: string; error: string }) => (
+              <tr key={m.id}><td>{fmtDateTime(m.createdAt)}</td><td>{m.to}</td><td>{m.cc || "-"}</td><td>{m.subject}{m.error && <div className="muted">{m.error}</div>}</td><td><span className={`badge ${m.status === "SENT" ? "APPROVED" : "DENIED"}`}>{m.status === "LOGGED" ? "NOT SENT (not connected)" : m.status}</span></td></tr>
+            ))}
+          </tbody>
+        </table>
       </section>
 
       <section className="card">
