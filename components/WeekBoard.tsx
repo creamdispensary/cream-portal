@@ -174,7 +174,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
         {loading && <span className="muted">Loading…</span>}
       </div>
       {mode === "pick" && interactive && <p className="muted" style={{ margin: "0 0 .5rem" }}>Click a scheduled shift to apply sick time, PTO, a no show, or requested off.</p>}
-      {mode === "edit" && interactive && <p className="muted" style={{ margin: "0 0 .5rem" }}>Click any cell to change it. Your changes are held as a draft: the main calendar only changes after you click <strong>Save schedule changes</strong>.</p>}
+      {mode === "edit" && interactive && <p className="muted" style={{ margin: "0 0 .5rem" }}>Click any cell to change it (times, note, requested off, day off, PTO, sick, no show). Your changes are held as a draft: the main calendar only changes after you click <strong>Save schedule changes</strong>.</p>}
       {mode === "edit" && interactive && staged.length > 0 && (
         <div className="msg warn wk-draftbar" role="status">
           <div className="row" style={{ alignItems: "center" }}>
@@ -201,7 +201,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
             {role !== "public" && <span><i style={{ background: "#1a1a1a" }} />Requested time off</span>}
             {role !== "public" && <span><i style={{ background: "#002060" }} />PTO applied (you and managers)</span>}
             {role !== "public" && <span><i style={{ background: "#fde9b8", border: "1px solid #d98e04" }} />Pending request</span>}
-            {role === "manager" && <span><i style={{ background: "#b3261e" }} />Called out sick</span>}
+            {role === "manager" && <span><i style={{ background: "#1f8a3b" }} />Sick (paid)</span>}
             {role === "manager" && <span><i style={{ background: "#6d1510" }} />No show</span>}
             {role !== "public" && <span><i style={{ background: "#d9d9d9" }} />Regular day off</span>}
             {showEvents && <span><i style={{ background: "#f6e7b4", border: "1px solid #c99a1c" }} />★ Event</span>}
@@ -248,9 +248,10 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
                         <td className="wk-slot wk-evlabel">Events</td>
                         <td className="wk-events" colSpan={Math.max(people.length, 1)}>
                           {evs.map((e) => (
-                            <div key={e.id} className={e.kind === "event" ? "wk-ev" : "wk-ev wk-ext"}>
+                            <div key={e.id} className={`${e.kind === "event" ? "wk-ev" : "wk-ev wk-ext"}${e.ev ? " wk-ev-click" : ""}`}
+                              {...(e.ev ? { role: "button", tabIndex: 0, title: "Click to edit or delete this event", onClick: () => setDlg(e.ev!), onKeyDown: (k: React.KeyboardEvent) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); setDlg(e.ev!); } } } : {})}>
                               <span>{e.kind === "event" ? "★ " : ""}{e.time ? `${e.time} ` : ""}{e.title}{e.detail && e.detail !== "All day" ? <em> · {e.detail}</em> : null}</span>
-                              {e.ev && <button type="button" className="ghost wk-edit" onClick={() => setDlg(e.ev!)}>Edit</button>}
+                              {e.ev && <span className="wk-edit-hint">Edit / Delete</span>}
                             </div>
                           ))}
                         </td>
@@ -303,6 +304,9 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
                 <button type="button" className="ghost" disabled={busy} onClick={() => edit("off")}>Requested off</button>
                 <button type="button" className="ghost" disabled={busy} title="Gray, like a regular day off" onClick={() => edit("rest")}>Day off (gray)</button>
                 <button type="button" className="ghost" disabled={busy} onClick={() => setPtoHours(String(picked.cell.hrs ?? 8))}>Mark PTO</button>
+                <button type="button" className="wk-btn-sick" disabled={busy} title="Green. Paid for the hours this shift was scheduled" onClick={() => edit("sick")}>Sick (green)</button>
+                <button type="button" className="ghost" disabled={busy} title="Marks the shift as a no show (0 hours)" onClick={() => edit("noshow")}>No show</button>
+                {picked.cell.mark && <button type="button" className="ghost" disabled={busy} title="Takes the sick / no show mark off and keeps the shift" onClick={() => edit("unmark")}>Remove sick / no show mark</button>}
                 <button type="button" className="danger" disabled={busy} onClick={() => edit("clear")}>Clear this cell</button>
               </div>
               {ptoHours !== null && (
@@ -321,6 +325,9 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
           {mode === "edit" && picked.slot < 0 && (
             <div className="wk-menu">
               <button type="button" disabled={busy} onClick={() => edit("rest")}>Day off (gray) for the whole day</button>
+              <button type="button" className="wk-btn-sick" disabled={busy} title="Green. Paid for every hour scheduled that day" onClick={() => edit("sick", { slot: "ALL" })}>Sick all day (green)</button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => edit("noshow", { slot: "ALL" })}>No show all day</button>
+              <button type="button" className="ghost" disabled={busy} title="Takes sick / no show marks off for the day and keeps the shifts" onClick={() => edit("unmark", { slot: "ALL" })}>Remove sick / no show marks</button>
             </div>
           )}
         </div>

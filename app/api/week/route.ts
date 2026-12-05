@@ -4,7 +4,8 @@ import { loadEventItems } from "@/lib/calEvents";
 import { prisma } from "@/lib/db";
 import { addDays, isValidDate, mondayOf } from "@/lib/time";
 import { buildWeek } from "@/lib/week";
-import { applyToRows, parseCellBody, type ShiftRow } from "@/lib/cellDraft";
+import { applyMarks, applyToRows, parseCellBody, type ShiftRow } from "@/lib/cellDraft";
+import type { SickIn } from "@/lib/week";
 
 export const dynamic = "force-dynamic";
 
@@ -35,12 +36,14 @@ export async function GET(req: NextRequest) {
     ]);
     // the editor shows the week with its staged (unsaved) edits applied; everyone else sees only what is saved
     let shown: ShiftRow[] = rows.map((r) => ({ id: r.id, date: r.date, userId: r.userId, nameOnSheet: r.nameOnSheet, jobTitle: r.jobTitle, slot: r.slot, startMin: r.startMin, endMin: r.endMin, label: r.label, col: r.col }));
+    // marks as they will be once staged edits are saved (sick / no show are staged like everything else)
+    let marks: SickIn[] = sick.map((s) => ({ id: s.id, date: s.date, userId: s.userId, name: s.user.name, kind: s.kind, slot: s.slot, hours: s.hours }));
     if (mgr && req.nextUrl.searchParams.get("draft") === "1") {
       const staged = await prisma.scheduleDraftOp.findMany({ where: { weekStart }, orderBy: { createdAt: "asc" } });
       draftCount = staged.length;
       for (const s of staged) {
         const p = parseCellBody(JSON.parse(s.body));
-        if (p.ok) { try { shown = applyToRows(shown, p.body, p.op); } catch { /* stale edit, ignored in the preview */ } }
+        if (p.ok) { try { const before = shown; shown = applyToRows(shown, p.body, p.op); marks = applyMarks(marks, before, p.body, p.op); } catch { /* stale edit, ignored in the preview */ } }
       }
     }
     board = buildWeek({
@@ -59,10 +62,9 @@ export async function GET(req: NextRequest) {
           usePto: d.usePto && d.request.user.ptoEnabled,
         })),
       viewer: { userId: user.id, name: user.name, manager: mgr },
-      sick: sick
+      sick: marks
         // managers see every mark; everyone else only sees PTO (as Off, unless it's theirs) and requested off
-        .filter((s) => mgr || s.kind === "PTO" || s.kind === "REQUESTED_OFF")
-        .map((s) => ({ id: s.id, date: s.date, userId: s.userId, name: s.user.name, kind: s.kind, slot: s.slot, hours: s.hours })),
+        .filter((s) => mgr || s.kind === "PTO" || s.kind === "REQUESTED_OFF"),
     });
   }
 

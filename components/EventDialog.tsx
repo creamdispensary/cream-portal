@@ -48,7 +48,7 @@ export default function EventDialog({ value, onClose, onSaved }: { value: EvData
   return (
     <dialog ref={ref} style={{ width: "92vw", maxWidth: 480 }} onClose={onClose}>
       <form onSubmit={save}>
-        <h3 style={{ marginTop: 0 }}>{form.id ? "Edit event" : "Add event"}</h3>
+        <h3 style={{ marginTop: 0 }}>{form.id ? "Edit or delete event" : "Add event"}</h3>
         {err && <div className="msg error">{err}</div>}
         <label htmlFor="evt">Title</label>
         <input id="evt" required maxLength={120} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} style={{ width: "100%" }} />

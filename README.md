@@ -122,3 +122,10 @@ Both alerts go to every active Manager/Admin (one email, plus a popup on their d
 2. **No break (8am next morning)**: for anyone scheduled 6+ hours who worked at least 6 hours and never clocked out for 20+ minutes during the shift and back in, managers are asked at 8am New York time the next day: *is it approved that they took no break?* Answer under **Manager > Break Alerts**. **Approved** just records it. **Not approved** immediately creates a Note To File (PDF) and saves it in Drive at `Notes to File/<Employee name>/Note to File - <date> - No break taken.pdf`. If Drive is down the note is retried every 10 minutes and can be opened from the page.
    - Not asked about: salaried staff, days with no punches, days worked under 6 hours, or someone still clocked in (checked again later, up to 3 days back).
    - If the site was off at 8am, it asks as soon as it is back (up to 3 days back). It never asks about days before this was switched on.
+
+
+## Calendar events and sick / no show marks
+- **Events:** on the dashboard calendar (week or month view) click any event you are allowed to edit; a box opens with title, date(s), time, notes, Save and Delete. Outlook events (info@, events@) are read-only here; change those in Outlook.
+- **Scheduling > weekly editor:** click a cell for Save shift, Save note, Requested off, Day off (gray), Mark PTO, **Sick (green)**, **No show**, Remove sick / no show mark, and Clear this cell. The grey "day..." button above each person does the whole day. Like every other edit these are held as a draft until "Save schedule changes".
+  - **Sick** keeps the shift on the board, paints it green, and records paid sick hours equal to the hours that shift was scheduled (whole day: every shift that day). The hours show on the employee's own My hours, Time Cards, Hours & Labor, payroll and the Excel file. If the shift's times are edited later, the sick hours follow.
+  - **No show** paints the shift dark red and records it at 0 hours (shown on Time Cards and in Excel).

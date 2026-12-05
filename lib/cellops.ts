@@ -9,18 +9,27 @@ export type CellOp =
   | { op: "off"; slot: string } // approved time off (black)
   | { op: "pto"; slot: string } // time off using PTO (dark blue)
   | { op: "clear"; slot: string } // remove whatever is in this slot
-  | { op: "rest" }; // whole day off (gray)
+  | { op: "rest" } // whole day off (gray)
+  | { op: "sick"; slot: string } // called out sick (green): paid for the scheduled hours. slot "ALL" = every shift that day
+  | { op: "noshow"; slot: string } // no show (0 hours). slot "ALL" = every shift that day
+  | { op: "unmark"; slot: string }; // take a sick / no show / PTO mark off again but keep the shift
 
 export type NewRow = { slot: string; startMin: number | null; endMin: number | null; label: string };
 export type CellPlan = { deleteIds: string[]; create: NewRow[] };
 
 export const SLOT_NAMES = ["OPEN", "SHIFT2", "CLOSE"];
+export const MARK_OPS = ["sick", "noshow", "unmark"];
 
 /** `rows` = this person's existing rows for the day. Returns what to delete and what to create. */
 export function planCellOp(rows: RowLite[], o: CellOp): CellPlan {
   const inSlot = (r: RowLite, slot: string) => r.slot === slot;
   const grayRows = rows.filter((r) => r.label === "UNAVAILABLE");
 
+  // marks live in the sick/no-show records, not in the schedule rows, so the shift itself stays as it is
+  if (o.op === "sick" || o.op === "noshow" || o.op === "unmark") {
+    if (o.slot !== "ALL" && !SLOT_NAMES.includes(o.slot)) throw new Error("Pick Open, Shift 2, or Close.");
+    return { deleteIds: [], create: [] };
+  }
   if (o.op === "rest") return { deleteIds: rows.map((r) => r.id), create: [{ slot: "OPEN", startMin: null, endMin: null, label: "UNAVAILABLE" }] };
 
   if (!SLOT_NAMES.includes(o.slot)) throw new Error("Pick Open, Shift 2, or Close.");

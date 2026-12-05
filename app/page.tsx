@@ -39,12 +39,14 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
     const offset = Math.min(0, Number(searchParams.pp ?? 0) || 0);
     const period = shiftPayPeriod(payPeriodFor(today), offset);
     const [from, to] = rangeBoundsUtc(period.start, period.end);
-    const [open, entries, requests] = await Promise.all([
+    const [open, entries, requests, sickMarks] = await Promise.all([
       prisma.timeEntry.findFirst({ where: { userId: user.id, clockOut: null }, orderBy: { clockIn: "desc" } }),
       prisma.timeEntry.findMany({ where: { userId: user.id, clockIn: { gte: from, lt: to } }, orderBy: { clockIn: "desc" } }),
       prisma.timeOffRequest.findMany({ where: { userId: user.id }, include: { days: { orderBy: { date: "asc" } } }, orderBy: { submittedAt: "desc" }, take: 10 }),
+      prisma.sickLog.findMany({ where: { userId: user.id, kind: "SICK", date: { gte: period.start, lte: period.end } }, orderBy: { date: "desc" } }),
     ]);
-    const total = entries.reduce((a, e) => a + entryMinutes(e, now), 0);
+    const sickMin = Math.round(sickMarks.reduce((a: number, x: { hours: number }) => a + x.hours, 0) * 60);
+    const total = entries.reduce((a, e) => a + entryMinutes(e, now), 0) + sickMin;
 
     clock = (
       <>
@@ -58,7 +60,10 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
         <table>
           <thead><tr><th>Date</th><th>In</th><th>Out</th><th className="num">Hours</th></tr></thead>
           <tbody>
-            {entries.length === 0 && <tr><td colSpan={4} className="muted">No shifts yet this pay period.</td></tr>}
+            {entries.length === 0 && sickMarks.length === 0 && <tr><td colSpan={4} className="muted">No shifts yet this pay period.</td></tr>}
+            {sickMarks.map((x: { id: string; date: string; hours: number }) => (
+              <tr key={x.id}><td>{fmtDateLong(x.date)}</td><td colSpan={2}><b>Sick time (paid)</b></td><td className="num">{fmtHours(Math.round(x.hours * 60))} <span className="muted">({fmtDuration(Math.round(x.hours * 60))})</span></td></tr>
+            ))}
             {entries.map((e) => (
               <tr key={e.id}>
                 <td>{fmtDateLong(toNYDate(e.clockIn))}</td>
@@ -67,7 +72,7 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
                 <td className="num">{fmtHours(entryMinutes(e, now))} <span className="muted">({fmtDuration(entryMinutes(e, now))})</span></td>
               </tr>
             ))}
-            <tr className="total"><td colSpan={3}>Total this pay period</td><td className="num">{fmtHours(total)}</td></tr>
+            <tr className="total"><td colSpan={3}>Total this pay period{sickMarks.length > 0 ? " (worked + sick)" : ""}</td><td className="num">{fmtHours(total)}</td></tr>
           </tbody>
         </table>
       </>

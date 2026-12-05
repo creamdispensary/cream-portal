@@ -15,8 +15,8 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const { body, op } = parsed;
 
-  if (body.op === "pto" && !body.userId && !matchUser(await prisma.user.findMany({ where: { active: true } }), body.name)) {
-    return NextResponse.json({ error: `${body.name} isn't linked to an employee account, so PTO hours can't be applied to payroll. Set "Name on the schedule PDF" on their profile.` }, { status: 400 });
+  if (["pto", "sick", "noshow"].includes(body.op) && !body.userId && !matchUser(await prisma.user.findMany({ where: { active: true } }), body.name)) {
+    return NextResponse.json({ error: `${body.name} isn't linked to an employee account, so ${body.op === "pto" ? "PTO" : body.op === "sick" ? "sick" : "no show"} hours can't be applied to payroll. Set "Name on the schedule PDF" on their profile.` }, { status: 400 });
   }
 
   // validate against what the week will look like with the staged edits already applied

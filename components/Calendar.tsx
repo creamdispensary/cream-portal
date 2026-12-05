@@ -106,7 +106,7 @@ export default function Calendar({ today }: { today: string }) {
         <span><i style={{ background: "#1a1a1a" }} />Requested time off (approved)</span>
         {role !== "public" && <span><i style={{ background: "#002060" }} />PTO applied (you and managers)</span>}
         {role !== "public" && <span><i style={{ background: "#d98e04" }} />Time off (pending)</span>}
-        {role === "manager" && <span><i style={{ background: "#b3261e" }} />Called out sick</span>}
+        {role === "manager" && <span><i style={{ background: "#1f8a3b" }} />Sick (paid)</span>}
         {role !== "public" && <span><i style={{ background: "#2f6fb3" }} />Working</span>}
         {role !== "public" && <span><i style={{ background: "#ece9f7", border: "1px dashed #8d83c9" }} />Regular day off</span>}
       </div>
@@ -116,7 +116,11 @@ export default function Calendar({ today }: { today: string }) {
           <div key={c.date} role="gridcell" tabIndex={0} className={`day${c.inMonth ? "" : " out"}${c.date === today ? " today" : ""}`}
             onClick={() => openDay(c.date)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDay(c.date); } }}>
             <div className="dn">{c.day}</div>
-            {(byDate.get(c.date) ?? []).map((it) => <span key={it.id} className={`chip ${it.kind}`}>{chipText(it)}</span>)}
+            {(byDate.get(c.date) ?? []).map((it) => it.ev
+              ? <span key={it.id} role="button" tabIndex={0} title="Click to edit or delete this event" className={`chip ${it.kind} chip-click`}
+                  onClick={(e) => { e.stopPropagation(); openEvent(it.ev!); }}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openEvent(it.ev!); } }}>{chipText(it)}</span>
+              : <span key={it.id} className={`chip ${it.kind}`}>{chipText(it)}</span>)}
           </div>
         ))}
       </div>
@@ -131,7 +135,7 @@ export default function Calendar({ today }: { today: string }) {
                   <li key={it.id} style={{ marginBottom: ".45rem" }}>
                     <span className={`chip ${it.kind}`} style={{ fontSize: ".85rem", padding: "3px 8px" }}>{chipText(it)}</span>
                     {it.detail && <div className="muted" style={{ marginLeft: 4 }}>{it.detail}</div>}
-                    {it.ev && <button type="button" className="ghost" style={{ marginLeft: 4, padding: ".15rem .6rem", fontSize: ".85rem" }} onClick={() => openEvent(it.ev!)}>Edit event</button>}
+                    {it.ev && <button type="button" className="ghost" style={{ marginLeft: 4, padding: ".15rem .6rem", fontSize: ".85rem" }} onClick={() => openEvent(it.ev!)}>Edit or delete</button>}
                   </li>
                 ))}
               </ul>

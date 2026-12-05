@@ -60,7 +60,7 @@ tr.total td{font-weight:800;background:#e9f4fa}
 .chip.external{background:#6d5a1e}
 .chip.event{background:#f2c230;color:#2a2100;font-weight:700;border-left:5px solid #8a6200}
 .chip.event:before{content:"\2605  "}
-.chip.pending{background:var(--amber)}.chip.approved{background:#1a1a1a}.chip.pto{background:#002060}.chip.sick{background:var(--red)}.chip.shift{background:var(--blue)}
+.chip.pending{background:var(--amber)}.chip.approved{background:#1a1a1a}.chip.pto{background:#002060}.chip.sick{background:#1f8a3b}.chip.shift{background:var(--blue)}
 .chip.dayoff{background:#ece9f7;color:#4b3f8f;border:1px dashed #8d83c9}
 .legend{display:flex;gap:.9rem;flex-wrap:wrap;font-size:.85rem;margin:.6rem 0}
 .legend i{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;margin-right:.3rem;vertical-align:middle}
@@ -88,7 +88,7 @@ table.wk.wk-today{outline:2px solid var(--gold);outline-offset:1px}
 .wk-off{background:#1a1a1a;color:#fff;font-weight:700}
 .wk-pto{background:#002060;color:#fff;font-weight:700}
 .wk-pending{background:#fde9b8;color:#7a5a00;font-weight:700;font-size:.7rem}
-.wk-sick{background:var(--red);color:#fff;font-weight:700}
+.wk-sick{background:#1f8a3b;color:#fff;font-weight:700}
 .wk-rest{background:#d9d9d9}
 .wk-evlabel{background:#f6e7b4;color:#5c4308!important;border-left-color:#c99a1c!important}
 .wk-events{padding:.25rem .4rem!important;background:#fbf2d4;text-align:left}
@@ -328,3 +328,11 @@ details.edit{background:#f7fbfd}
   .clock .big{font-size:2.8rem}
   .hello .badge-star{width:52px;height:52px;border-radius:16px}
 }
+
+/* clickable events */
+.wk-ev-click{cursor:pointer}
+.wk-ev-click:hover{filter:brightness(.96);outline:2px solid var(--cyan)}
+.wk-edit-hint{font-size:.72rem;font-weight:700;color:#5c4308;text-decoration:underline;white-space:nowrap}
+.chip-click{cursor:pointer}
+.chip-click:hover{outline:2px solid var(--cyan)}
+.wk-menu button.wk-btn-sick{background:#1f8a3b;border-color:#1f8a3b;color:#fff;box-shadow:3px 3px 0 #181007}
