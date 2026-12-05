@@ -8,7 +8,8 @@ import { jcStatus } from "./jc";
 import { entryMinutes } from "./payroll";
 import { buildReport } from "./reports";
 import { getPayrollSettings } from "./settings";
-import { fmtDateTime, minutesToLabel, toNYDate, todayNY } from "./time";
+import { summaryRows } from "./payrollSummary";
+import { fmtDateLong, fmtDateTime, minutesToLabel, payPeriodFor, toNYDate, todayNY, type DateRange } from "./time";
 import { DATA_DIR } from "./paths";
 
 export const EXPORT_DIR = process.env.EXPORT_DIR || path.join(DATA_DIR, "exports");
@@ -30,7 +31,7 @@ const cents = (c: number) => Math.round(c) / 100;
 const slotName = (s: string) => ({ OPEN: "Open", SHIFT2: "Shift 2", CLOSE: "Close" } as Record<string, string>)[s] ?? s;
 
 /** Builds the whole workbook from the database: every record, plus Hours & Labor for each pay period. */
-export async function buildWorkbook(now = new Date()): Promise<ExcelJS.Workbook> {
+export async function buildWorkbook(now = new Date(), range?: DateRange): Promise<ExcelJS.Workbook> {
   const [users, entries, requests, sick, shifts, uploads, changes, settings] = await Promise.all([
     prisma.user.findMany({ orderBy: { name: "asc" } }),
     prisma.timeEntry.findMany({ orderBy: { clockIn: "asc" }, include: { user: true } }),
@@ -45,13 +46,15 @@ export async function buildWorkbook(now = new Date()): Promise<ExcelJS.Workbook>
   wb.creator = "CREAM staff portal";
   wb.created = now;
 
+  const summary = wb.addWorksheet("Payroll Summary"); // first tab; filled in below once the pay period's numbers are ready
+
   // README
   const info = wb.addWorksheet("About");
   info.getColumn(1).width = 110;
   [
     "CREAM staff portal data export",
     `Created ${fmtDateTime(now)} (New York time). This file is rebuilt automatically; it is a copy, the website is the master record.`,
-    "Sheets: By Pay Period (one line per pay period), By Month (attendance per employee per month), Clock-ins, Time Off, PTO & Sick, Schedule, Schedule Changes, Hours & Labor (every employee, per pay period), Employees. Newest first; the Pay period and Month columns let you filter.",
+    "Sheets: Payroll Summary (one line per employee for the pay period you picked: hours worked, PTO, sick and total paid hours), By Pay Period (one line per pay period), By Month (attendance per employee per month), Clock-ins, Time Off, PTO & Sick, Schedule, Schedule Changes, Hours & Labor (every employee, per pay period), Employees. Newest first; the Pay period and Month columns let you filter.",
     "Pay and overtime are worked out per pay period (overtime is weekly, so a month cannot be split cleanly). By Month shows plain clock hours, sick/PTO hours and approved time-off days.",
     "Schedule Changes lists only edits that were saved to the main calendar.",
     "Hours & Labor figures are estimates (see Payroll Settings in the portal). Jersey City payroll tax = 1% of gross for employees whose home zip is not a Jersey City zip.",
@@ -63,6 +66,33 @@ export async function buildWorkbook(now = new Date()): Promise<ExcelJS.Workbook>
   const reports = [] as { p: (typeof periods)[number]; r: Awaited<ReturnType<typeof buildReport>> }[];
   for (const p of periods) reports.push({ p, r: await buildReport(p, now) });
   const approvedOff = requests.filter((q) => q.status === "APPROVED").flatMap((q) => q.days.map((d) => ({ name: q.user.name, date: d.date })));
+
+  // Payroll Summary: the pay period picked on Hours & Labor (or the current one)
+  const pr = range ?? payPeriodFor(today);
+  const rep = reports.find((x) => x.p.start === pr.start && x.p.end === pr.end)?.r ?? (await buildReport(pr, now));
+  const noShows = new Map<string, number>();
+  for (const x of sick) if (x.kind === "NO_SHOW" && x.date >= pr.start && x.date <= pr.end) noShows.set(x.user.name, (noShows.get(x.user.name) ?? 0) + 1);
+  const sm = summaryRows(rep.rows, noShows);
+  summary.getColumn(1).width = 24;
+  summary.addRow([`CREAM payroll summary: ${fmtDateLong(pr.start)} to ${fmtDateLong(pr.end)}${pr.end >= today ? " (pay period not finished yet)" : ""}`]).font = { bold: true, size: 14 };
+  summary.addRow(["Hours worked = regular + overtime from the time clock (overtime is 1.5x after 40 hours in a Mon-Sun week, hourly staff). Total paid hours = hours worked + PTO + sick time."]).font = { italic: true, color: { argb: "FF555555" } };
+  summary.addRow([]);
+  const cols = [
+    { h: "Employee", w: 24 }, { h: "Job title", w: 14 }, { h: "Pay type", w: 9 }, { h: "Regular hours", w: 13 }, { h: "Overtime hours", w: 14 }, { h: "Total hours worked", w: 17 },
+    { h: "PTO hours", w: 11 }, { h: "Sick hours", w: 11 }, { h: "Total paid hours", w: 16 }, { h: "No shows", w: 10 },
+  ];
+  const head = summary.addRow(cols.map((c) => c.h));
+  head.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  head.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } };
+  head.alignment = { wrapText: true, vertical: "middle" };
+  cols.forEach((c, i) => { summary.getColumn(i + 1).width = c.w; if (i >= 3 && i <= 8) summary.getColumn(i + 1).numFmt = "0.00"; });
+  for (const r of sm.rows) summary.addRow([r.name, r.jobTitle, r.payType, r.regular, r.overtime, r.worked, r.pto, r.sick, r.total, r.noShows || null]);
+  const tot = summary.addRow(["TOTAL", "", "", sm.totals.regular, sm.totals.overtime, sm.totals.worked, sm.totals.pto, sm.totals.sick, sm.totals.total, sm.totals.noShows || null]);
+  tot.font = { bold: true };
+  tot.border = { top: { style: "medium" } };
+  summary.getColumn(6).font = { bold: true };
+  summary.getColumn(9).font = { bold: true };
+  summary.views = [{ state: "frozen", ySplit: 4 }];
 
   const byPeriod = sheet(wb, "By Pay Period", [
     { h: "Pay period", w: 24 }, { h: "Status", w: 9 }, { h: "Employees paid", w: 14 }, { h: "Hours worked", w: 12, fmt: "0.00" }, { h: "OT hours", w: 9, fmt: "0.00" }, { h: "Sick hours", w: 10, fmt: "0.00" }, { h: "PTO hours", w: 10, fmt: "0.00" },

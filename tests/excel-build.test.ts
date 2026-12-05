@@ -22,10 +22,17 @@ describe("workbook", () => {
   it("has every sheet with data", async () => {
     const { buildWorkbook } = await import("@/lib/excel");
     const wb = await buildWorkbook(new Date("2026-11-22T15:00:00Z"));
-    expect(wb.worksheets.map((w) => w.name)).toEqual(["About", "By Pay Period", "By Month", "Clock-ins", "Time Off", "PTO & Sick", "Schedule", "Schedule Changes", "Hours & Labor", "Employees"]);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Payroll Summary", "About", "By Pay Period", "By Month", "Clock-ins", "Time Off", "PTO & Sick", "Schedule", "Schedule Changes", "Hours & Labor", "Employees"]);
     expect(wb.getWorksheet("Clock-ins")!.getRow(2).getCell(7).value).toBe(8.5);
     expect(wb.getWorksheet("Clock-ins")!.getRow(2).getCell(3).value).toBe("2026-11-02 to 2026-11-15");
     expect(wb.getWorksheet("Clock-ins")!.getRow(2).getCell(4).value).toBe("November 2026");
+    const ps = wb.getWorksheet("Payroll Summary")!;
+    expect(String(ps.getRow(1).getCell(1).value)).toContain("payroll summary");
+    expect(ps.getRow(4).values).toContain("Total paid hours");
+    expect(ps.getRow(5).getCell(1).value).toBe("Aja");
+    expect([5, 6, 7, 8, 9].map((c) => ps.getRow(5).getCell(c).value)).toEqual([0, 8, 0, 8, 16]); // overtime, worked, PTO, sick, total paid
+    expect(ps.getRow(6).getCell(1).value).toBe("TOTAL");
+    expect(ps.getRow(6).getCell(9).value).toBe(16);
     const bm = wb.getWorksheet("By Month")!;
     expect(bm.getRow(2).getCell(1).value).toBe("November 2026");
     expect(bm.getRow(2).getCell(3).value).toBe(8.5);

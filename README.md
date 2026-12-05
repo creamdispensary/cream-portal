@@ -129,3 +129,7 @@ Both alerts go to every active Manager/Admin (one email, plus a popup on their d
 - **Scheduling > weekly editor:** click a cell for Save shift, Save note, Requested off, Day off (gray), Mark PTO, **Sick (green)**, **No show**, Remove sick / no show mark, and Clear this cell. The grey "day..." button above each person does the whole day. Like every other edit these are held as a draft until "Save schedule changes".
   - **Sick** keeps the shift on the board, paints it green, and records paid sick hours equal to the hours that shift was scheduled (whole day: every shift that day). The hours show on the employee's own My hours, Time Cards, Hours & Labor, payroll and the Excel file. If the shift's times are edited later, the sick hours follow.
   - **No show** paints the shift dark red and records it at 0 hours (shown on Time Cards and in Excel).
+
+
+## Payroll Summary tab (Hours & Labor)
+Manager > Hours & Labor > pick a pay period (or a custom range) > **Download Excel (this period)**. The **first tab, Payroll Summary**, has one line per employee: regular hours, overtime hours, total hours worked, PTO hours, sick hours, **total paid hours** (worked + PTO + sick) and a no-show count, with a TOTAL row. The rest of the workbook (clock-ins, time off, schedule, By Pay Period, By Month, Hours & Labor with pay and taxes) is unchanged. The Hours & Labor page itself now also shows a Total paid hrs column. The hourly copy saved to Drive shows the current pay period on this tab.
