@@ -5,7 +5,7 @@ import EventDialog, { blankEvent, type EvData } from "./EventDialog";
 import type { Cell, WeekDay, WeekPerson } from "@/lib/week";
 
 type EventItem = { id: string; date: string; kind: "event" | "external"; title: string; time?: string; detail?: string; ev?: EvData };
-type Data = { weekStart: string; weekEnd: string; people: WeekPerson[]; days: WeekDay[]; events: EventItem[]; errors: string[]; role: string; canEdit: boolean; draftCount?: number };
+type Data = { weekStart: string; weekEnd: string; people: WeekPerson[]; days: WeekDay[]; events: EventItem[]; errors: string[]; role: string; canEdit: boolean; draftCount?: number; viewerId?: string };
 
 /**
  * view  = the dashboard calendar (read only, events can be added)
@@ -70,6 +70,9 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
   const [picked, setPicked] = useState<Picked | null>(null);
   const [busy, setBusy] = useState(false);
   const [popErr, setPopErr] = useState("");
+  const [swapOpts, setSwapOpts] = useState<{ id: string; label: string }[] | null>(null); // my shifts I could offer (view mode)
+  const [swapMine, setSwapMine] = useState("");
+  const [swapNote, setSwapNote] = useState("");
   const [ptoHours, setPtoHours] = useState<string | null>(null); // set while the "how many PTO hours?" box is open
   const [form, setForm] = useState({ start: "", end: "", label: "" });
   const wrap = useRef<HTMLDivElement>(null);
@@ -118,12 +121,17 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
   const role = data?.role ?? "public";
   const interactive = mode !== "view" && role === "manager";
   const showEvents = mode === "view";
+  const viewerId = data?.viewerId;
+  // anyone signed in can click another person's upcoming timed shift to ask for a swap
+  const swappable = (p: WeekPerson, day: WeekDay, c: Cell) => mode === "view" && role !== "public" && Boolean(viewerId) && c.k === "work" && !c.text && Boolean(c.sid) && Boolean(p.userId) && p.userId !== viewerId && day.date >= today;
 
   const openCell = (e: React.MouseEvent, person: WeekPerson, day: WeekDay, slot: number, cell: Cell) => {
     if (mode === "pick" && !cell.sid && !cell.mark) return; // only scheduled shifts (or already-marked cells) can be clicked
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setPopErr("");
     setPtoHours(null);
+    setSwapOpts(null); setSwapMine(""); setSwapNote("");
+    if (mode === "view") fetch("/api/swap", { cache: "no-store" }).then((r) => r.json()).then((j) => { setSwapOpts(j.shifts ?? []); setSwapMine(j.shifts?.[0]?.id ?? ""); }).catch(() => setSwapOpts([]));
     setForm({ start: hhmm(cell.sm), end: hhmm(cell.em), label: cell.k === "work" && cell.text ? cell.text : "" });
     setPicked({ person, day, slot, cell, x: Math.max(8, Math.min(r.left, window.innerWidth - 300)), y: Math.min(r.bottom + 4, window.innerHeight - 330) });
   };
@@ -140,6 +148,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
     router.refresh(); // update totals elsewhere on the page
     return true;
   };
+  const sendSwap = () => picked?.cell.sid && swapMine && send("/api/swap", { theirSid: picked.cell.sid, mySid: swapMine, note: swapNote });
   const mark = (kind: string) => picked?.cell.sid && send("/api/shift-mark", { sid: picked.cell.sid, kind });
   const removeMark = async () => {
     if (!picked?.cell.mark) return;
@@ -237,7 +246,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
                           const cells = day.cells[p.key] ?? [{ k: "empty" }, { k: "empty" }, { k: "empty" }];
                           const c = cells[s] as Cell;
                           const first = s === 0 || cells[s - 1].k !== c.k;
-                          const can = interactive && (mode === "edit" || Boolean(c.sid) || Boolean(c.mark));
+                          const can = (interactive && (mode === "edit" || Boolean(c.sid) || Boolean(c.mark))) || swappable(p, day, c);
                           const on = picked?.person.key === p.key && picked.day.date === day.date && picked.slot === s;
                           return <CellView key={p.key} c={c} first={first} active={on} onClick={can ? (e) => openCell(e, p, day, s, c) : undefined} />;
                         })}
@@ -275,6 +284,24 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
             <button type="button" className="ghost wk-x" aria-label="Close" onClick={() => setPicked(null)}>✕</button>
           </div>
           {popErr && <div className="msg error" style={{ margin: ".4rem 0" }}>{popErr}</div>}
+
+          {mode === "view" && (
+            <div className="wk-menu">
+              <strong>Request a shift swap</strong>
+              <span className="muted">{picked.person.name} would take one of your shifts, and you would take this one. {picked.person.name} accepts first, then a manager approves.</span>
+              {swapOpts === null ? <span className="muted">Loading your shifts…</span> : swapOpts.length === 0 ? <span className="muted">You have no upcoming shifts that can be swapped.</span> : (
+                <>
+                  <label>{picked.person.name} takes my shift:
+                    <select value={swapMine} onChange={(e) => setSwapMine(e.target.value)}>
+                      {swapOpts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                    </select>
+                  </label>
+                  <label>Note (optional)<input value={swapNote} maxLength={300} onChange={(e) => setSwapNote(e.target.value)} /></label>
+                  <button type="button" disabled={busy || !swapMine} onClick={sendSwap}>Send swap request</button>
+                </>
+              )}
+            </div>
+          )}
 
           {mode === "pick" && (
             <div className="wk-menu">

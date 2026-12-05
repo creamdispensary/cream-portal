@@ -36,6 +36,8 @@ model User {
   sickLogs    SickLog[]        @relation("SickEmployee")
   notifications Notification[]
   breakChecks BreakCheck[]
+  swapsRequested ShiftSwap[] @relation("SwapRequester")
+  swapsReceived  ShiftSwap[] @relation("SwapPartner")
 }
 
 model TimeEntry {
@@ -236,5 +238,36 @@ model BreakCheck {
   createdAt     DateTime  @default(now())
 
   @@unique([userId, date])
+  @@index([status])
+}
+
+/// A shift swap: the requester gives their shift (my*) to the partner and takes the partner's shift (their*).
+/// Flow: PENDING_PARTNER (partner accepts or declines) -> PENDING_MANAGER (any manager) -> APPROVED or DENIED. Shifts are matched by
+/// owner + date + slot + times, not by row id, because rows are re-created when the schedule is edited.
+model ShiftSwap {
+  id               String    @id @default(cuid())
+  requesterId      String
+  requester        User      @relation("SwapRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  partnerId        String
+  partner          User      @relation("SwapPartner", fields: [partnerId], references: [id], onDelete: Cascade)
+  myDate           String
+  mySlot           String
+  myStart          Int
+  myEnd            Int
+  theirDate        String
+  theirSlot        String
+  theirStart       Int
+  theirEnd         Int
+  myDesc           String    @default("")
+  theirDesc        String    @default("")
+  note             String    @default("")
+  status           String    @default("PENDING_PARTNER") // PENDING_PARTNER | PENDING_MANAGER | APPROVED | DENIED | DECLINED | CANCELLED
+  partnerDecidedAt DateTime?
+  decidedById      String?
+  decidedByName    String    @default("")
+  decidedAt        DateTime?
+  managerComments  String    @default("")
+  createdAt        DateTime  @default(now())
+
   @@index([status])
 }

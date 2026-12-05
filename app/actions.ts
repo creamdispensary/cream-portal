@@ -11,6 +11,7 @@ import { prisma } from "@/lib/db";
 import { esc } from "@/lib/mailer";
 import { mailRequesterAndManagers } from "@/lib/timeOffMail";
 import { guarded } from "@/lib/safeWrite";
+import { answerSwap, cancelSwap } from "@/lib/swaps";
 import { describeShifts, normalizeShifts } from "@/lib/shifts";
 import { addDays, fmtDateLong, fmtDateTime, isValidDate, todayNY } from "@/lib/time";
 
@@ -193,4 +194,20 @@ export async function saveProfile(formData: FormData) {
   await prisma.user.update({ where: { id: u.id }, data: { ...c.value!, email } });
   revalidatePath("/account/profile");
   redirect("/account/profile?ok=Your+profile+was+saved.");
+}
+
+/* ---------- shift swaps (employee side) ---------- */
+export async function answerSwapAction(formData: FormData) {
+  const me = await requireUser();
+  const accept = String(formData.get("answer")) === "accept";
+  const r = await answerSwap({ id: me.id, name: me.name }, String(formData.get("id") ?? ""), accept);
+  revalidatePath("/"); revalidatePath("/manager/swaps");
+  redirect(`/?${r.ok ? "ok" : "error"}=${encodeURIComponent(r.ok ? r.message : r.error)}`);
+}
+
+export async function cancelSwapAction(formData: FormData) {
+  const me = await requireUser();
+  const r = await cancelSwap({ id: me.id, name: me.name }, String(formData.get("id") ?? ""));
+  revalidatePath("/"); revalidatePath("/manager/swaps");
+  redirect(`/?${r.ok ? "ok" : "error"}=${encodeURIComponent(r.ok ? r.message : r.error)}`);
 }

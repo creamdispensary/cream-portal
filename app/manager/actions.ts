@@ -7,6 +7,7 @@ import { isAdmin, requireAdmin, requireManager } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { notify } from "@/lib/notify";
 import { guarded } from "@/lib/safeWrite";
+import { decideSwap } from "@/lib/swaps";
 import { runBackup, tick } from "@/lib/monitor";
 import { raiseAlert } from "@/lib/sentinel";
 import { esc, sendMail } from "@/lib/mailer";
@@ -432,4 +433,13 @@ export async function retryBreakNote(formData: FormData) {
   const r = await saveNoteToDrive(String(formData.get("id") ?? ""));
   revalidatePath("/manager/breaks");
   back("/manager/breaks", r.ok ? "ok" : "error", r.message);
+}
+
+/* ---------- shift swaps (any manager or admin can decide) ---------- */
+export async function decideSwapAction(formData: FormData) {
+  const me = await requireManager();
+  const approve = String(formData.get("answer")) === "approve";
+  const r = await decideSwap({ id: me.id, name: me.name }, String(formData.get("id") ?? ""), approve, String(formData.get("comment") ?? ""));
+  revalidatePath("/"); revalidatePath("/manager/swaps"); revalidatePath("/manager/schedule");
+  back("/manager/swaps", r.ok ? "ok" : "error", r.ok ? r.message : r.error);
 }

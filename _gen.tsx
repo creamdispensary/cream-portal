@@ -1,0 +1,24 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import React from "react";
+import Icon from "/home/claude/cream-portal/components/Icon";
+import fs from "fs";
+const I = (n: any, s = 20) => renderToStaticMarkup(<Icon name={n} size={s} />);
+const css = fs.readFileSync("/home/claude/cream-portal/app/globals.css", "utf8");
+const header = `<header class="top"><a class="brand" href="#"><span style="font-weight:800;letter-spacing:.2em;font-size:1.6rem;color:#fff">CREAM</span></a>
+<nav><a href="#">${I("home",18)}Home</a><a href="#">${I("grid",18)}Manager</a></nav>
+<div class="who"><a class="who-link" href="#">${I("user",16)}My profile</a><span class="who-name">Nia · Staff</span><button class="gold" style="padding:.3rem .9rem;font-size:.9rem;min-height:38px">${I("logout",16)}Sign out</button></div></header>`;
+const hello = `<div class="hello"><span class="wave">☀️</span><div><h1>Good morning, Nia!</h1><p>Here's everything you need for today.</p></div></div>`;
+const clockOff = `<section class="card"><h2>${I("clock",22)}Time Clock</h2><div class="clock"><div><div class="muted">Ready when you are! You're not clocked in yet.</div><div class="big">9:02 AM</div></div><form><button class="clock-btn in" type="button">${I("play",26)}Clock in</button></form></div></section>`;
+const clockOn = `<section class="card"><h2>${I("clock",22)}Time Clock</h2><div class="clock on"><div><div class="muted"><span class="dot"></span>You're clocked in since Dec 3, 9:02 AM</div><div class="big">3:41:07</div></div><form><button class="danger clock-btn" type="button">${I("stop",26)}Clock out</button></form></div>
+<h3 style="margin-top:1.4rem">${I("chart",20)}My hours: pay period Nov 30 to Dec 13</h3><p class="row" style="gap:.6rem"><a class="btn ghost" href="#">${I("left",18)}Earlier</a></p>
+<table><thead><tr><th>Date</th><th>In</th><th>Out</th><th class="num">Hours</th></tr></thead><tbody><tr><td>Wed, Dec 2</td><td>9:00 AM</td><td>5:30 PM</td><td class="num">8.50</td></tr><tr><td>Thu, Dec 3</td><td>9:02 AM</td><td><em>on the clock</em></td><td class="num">3.68</td></tr><tr class="total"><td colspan="3">Total this pay period</td><td class="num">12.18</td></tr></tbody></table></section>`;
+const timeoff = `<section class="card"><h2>${I("palm",22)}Request Time Off</h2><div class="msg ok">Request sent! A manager will review it, and you'll get an email with their answer.</div><label>Day(s) you want off</label><div class="row"><input type="date"/><button class="ghost" type="button">${I("plus",18)}Add day</button></div><p><button type="button">${I("send",18)}Continue</button></p>
+<h3>${I("list",20)}My requests</h3><table><thead><tr><th>Status</th><th>Day</th></tr></thead><tbody><tr><td><span class="badge PENDING">Pending</span></td><td>Fri, Dec 18</td></tr><tr><td><span class="badge APPROVED">Approved</span></td><td>Mon, Dec 21</td></tr><tr><td><span class="badge DENIED">Denied</span></td><td>Sat, Dec 26</td></tr></tbody></table></section>`;
+const tabs = `<nav class="tabs"><a class="on" href="#">${I("grid",17)}Overview</a><a href="#">${I("chart",17)}Hours &amp; Labor</a><a href="#">${I("clock",17)}Time Cards &amp; Sick</a><a href="#">${I("palm",17)}Time Off</a><a href="#">${I("calendar",17)}Scheduling</a><a href="#">${I("users",17)}Employees</a></nav>`;
+const login = `<section class="card" style="max-width:420px;margin:2rem auto"><h2>${I("key",22)}Welcome back!</h2><p class="muted" style="margin-top:0">Sign in with your work email to clock in and see your schedule.</p><label>Work email</label><input style="width:100%"/><label>Password</label><input type="password" style="width:100%"/><p><button style="width:100%">${I("login",20)}Sign in</button></p></section>`;
+const cal = `<section class="card"><h2>${I("calendar",22)}Cream Calendar</h2><div class="legend"><span><i style="background:#f2c230"></i>★ Events</span><span><i style="background:#1a1a1a"></i>Requested time off</span><span><i style="background:#2f6fb3"></i>Working</span></div><div class="cal">${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map(d=>`<div class="dow">${d}</div>`).join("")}${Array.from({length:14},(_,i)=>`<div class="day${i==3?" today":""}"><div class="dn">${i+1}</div>${i%3==0?'<span class="chip shift">Open</span>':''}${i==5?'<span class="chip event">Staff meeting</span>':''}</div>`).join("")}</div></section>`;
+const page = (body: string) => `<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1"><style>${css}</style></head><body>${header}<main>${body}</main></body></html>`;
+fs.writeFileSync("/tmp/prev/home-off.html", page(hello + clockOff + timeoff + cal));
+fs.writeFileSync("/tmp/prev/home-on.html", page(hello + clockOn));
+fs.writeFileSync("/tmp/prev/mgr.html", page(tabs + `<section class="card"><h2>${I("clock",22)}Clocked in right now</h2><p class="muted">Nobody is clocked in.</p></section>`));
+fs.writeFileSync("/tmp/prev/login.html", page(login));

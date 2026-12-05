@@ -9,6 +9,7 @@ const tabs: readonly (readonly [string, string, IconName])[] = [
   ["/manager/timecards", "Time Cards & Sick", "clock"],
   ["/manager/time-off", "Time Off", "palm"],
   ["/manager/schedule", "Scheduling", "calendar"],
+  ["/manager/swaps", "Shift Swaps", "list"],
   ["/manager/breaks", "Break Alerts", "bell"],
   ["/manager/employees", "Employees", "users"],
   ["/manager/settings", "Payroll Settings", "card"],

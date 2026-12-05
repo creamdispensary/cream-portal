@@ -15,6 +15,7 @@ import { requestCancel } from "./actions";
 import { checkLongShifts } from "@/lib/alerts";
 import { checkOverstays } from "@/lib/shiftAlerts";
 import Icon from "@/components/Icon";
+import SwapsCard from "@/components/SwapsCard";
 
 export const dynamic = "force-dynamic";
 
@@ -124,6 +125,7 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
       {user && isManager(user) && <TimeOffQueue me={user} returnTo="/" />}
       {!(user && user.payType === "SALARY") && <><section className="card"><h2><Icon name="clock" size={22} />Time Clock</h2>{clock}</section>
       <hr className="sep" /></>}
+      {user && <SwapsCard userId={user.id} />}
       <section className="card"><h2><Icon name="palm" size={22} />Request Time Off</h2>{timeOff}</section>
       <hr className="sep" />
       <section className="card"><h2><Icon name="calendar" size={22} />Cream Calendar</h2><CalendarView today={today} /></section>

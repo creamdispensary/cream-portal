@@ -78,5 +78,6 @@ export async function GET(req: NextRequest) {
     role: user ? (mgr ? "manager" : "employee") : "public",
     canEdit,
     draftCount,
+    viewerId: user?.id,
   });
 }

@@ -1,0 +1,83 @@
+/** Pure rules for shift swaps (no database), so they can be unit tested. */
+import { fmtDateLong, minutesToLabel } from "./time";
+
+export type SwapRow = {
+  id?: string; userId: string | null; date: string; slot: string;
+  startMin: number | null; endMin: number | null; label: string;
+  nameOnSheet?: string; jobTitle?: string; col?: number;
+};
+export type Blocked = { userId: string; date: string; slot: string };
+
+export const SLOT_LABEL: Record<string, string> = { OPEN: "Open", SHIFT2: "Shift 2", CLOSE: "Close" };
+const MARKER_LABELS = ["TIME_OFF", "PTO", "UNAVAILABLE"];
+
+/** A normal shift with start and end times (notes like "Break Coverage" and day-off markers cannot be swapped). */
+export const isTimedWork = (r: Pick<SwapRow, "startMin" | "endMin" | "label">): boolean =>
+  r.startMin !== null && r.endMin !== null && !MARKER_LABELS.includes(r.label);
+
+export const describeSwapShift = (r: Pick<SwapRow, "date" | "slot" | "startMin" | "endMin">): string =>
+  `${fmtDateLong(r.date)} · ${SLOT_LABEL[r.slot] ?? r.slot} · ${minutesToLabel(r.startMin!)} to ${minutesToLabel(r.endMin! % 1440)}`;
+
+/** The same scheduled shift? (matched by owner, day, slot and times) */
+export const sameShift = (a: SwapRow, b: SwapRow) =>
+  a.userId === b.userId && a.date === b.date && a.slot === b.slot && a.startMin === b.startMin && a.endMin === b.endMin;
+
+export const shiftKey = (userId: string, date: string, slot: string, s: number, e: number) => `${userId}|${date}|${slot}|${s}|${e}`;
+
+const span = (r: { startMin: number | null; endMin: number | null }) => {
+  const s = r.startMin!, e = r.endMin!;
+  return [s, e <= s ? e + 1440 : e] as const;
+};
+const overlaps = (a: SwapRow, b: SwapRow) => { const [s1, e1] = span(a), [s2, e2] = span(b); return s1 < e2 && s2 < e1; };
+
+/**
+ * Why a swap cannot go ahead (empty = fine).
+ * `others` = every scheduled row of the two people on the two days (including the two shifts themselves).
+ * `marked` = either shift already carries a sick / PTO / no-show / requested-off mark.
+ * `blocked` = (person, day, slot) already covered by approved or pending time off.
+ */
+export function swapProblems(i: {
+  requesterId: string; partnerId: string; mine: SwapRow; theirs: SwapRow; others: SwapRow[];
+  marked: boolean; blocked: Blocked[]; today: string; partnerName?: string;
+}): string[] {
+  const out: string[] = [];
+  const { mine, theirs } = i;
+  const who = i.partnerName ?? "They";
+  if (i.requesterId === i.partnerId) out.push("You can't swap with yourself.");
+  if (!isTimedWork(mine) || !isTimedWork(theirs)) out.push("Only shifts that have start and end times can be swapped.");
+  if (mine.date < i.today || theirs.date < i.today) out.push("Shifts that have already started their day can't be swapped. Pick a shift from today onward.");
+  if (i.marked) out.push("One of the shifts is marked sick, PTO, no show or requested off, so it can't be swapped.");
+  if (out.length) return out;
+
+  // after the swap: requester holds `theirs`, partner holds `mine`
+  const check = (receiverId: string, incoming: SwapRow, leaving: SwapRow, name: string) => {
+    for (const b of i.blocked) if (b.userId === receiverId && b.date === incoming.date && b.slot === incoming.slot) out.push(`${name} has time off marked for ${describeSwapShift(incoming)}.`);
+    for (const o of i.others) {
+      if (o.userId !== receiverId || o.date !== incoming.date) continue;
+      if (sameShift(o, leaving)) continue; // that shift is being given away
+      if (MARKER_LABELS.includes(o.label) && o.slot === incoming.slot) { out.push(`${name} is marked off on ${fmtDateLong(incoming.date)}.`); continue; }
+      if (isTimedWork(o) && overlaps(o, incoming)) out.push(`${name} would be double-booked on ${fmtDateLong(incoming.date)} (already works ${minutesToLabel(o.startMin!)} to ${minutesToLabel(o.endMin! % 1440)}).`);
+    }
+  };
+  check(i.requesterId, theirs, mine, "You");
+  check(i.partnerId, mine, theirs, who);
+  return [...new Set(out)];
+}
+
+/** Name, title and column a shift takes on when it moves to another person's column on the sheet. */
+export function identityFor(rowsThatWeek: SwapRow[], userId: string, user: { name: string; scheduleName: string | null; jobTitle: string }) {
+  const own = rowsThatWeek.find((r) => r.userId === userId && r.nameOnSheet);
+  return own
+    ? { nameOnSheet: own.nameOnSheet!, jobTitle: own.jobTitle || user.jobTitle, col: own.col ?? 1000 }
+    : { nameOnSheet: user.scheduleName?.trim() || user.name, jobTitle: user.jobTitle, col: 1000 };
+}
+
+export const SWAP_STATUS_LABEL: Record<string, string> = {
+  PENDING_PARTNER: "Waiting for the other employee",
+  PENDING_MANAGER: "Waiting for a manager",
+  APPROVED: "Approved",
+  DENIED: "Denied by a manager",
+  DECLINED: "Declined by the other employee",
+  CANCELLED: "Cancelled",
+};
+export const OPEN_SWAP = ["PENDING_PARTNER", "PENDING_MANAGER"];

@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { identityFor, isTimedWork, OPEN_SWAP, sameShift, shiftKey, swapProblems, type SwapRow } from "../lib/swapCore";
+
+const row = (userId: string, date: string, slot: string, s: number | null, e: number | null, label = ""): SwapRow => ({ userId, date, slot, startMin: s, endMin: e, label, nameOnSheet: userId, jobTitle: "Budtender", col: 1 });
+const mine = row("ana", "2026-12-10", "OPEN", 540, 960);
+const theirs = row("ben", "2026-12-12", "CLOSE", 840, 1380);
+const base = { requesterId: "ana", partnerId: "ben", mine, theirs, others: [mine, theirs], marked: false, blocked: [], today: "2026-12-05" };
+
+describe("swapProblems", () => {
+  it("allows a clean trade", () => expect(swapProblems(base)).toEqual([]));
+  it("blocks swapping with yourself", () => expect(swapProblems({ ...base, partnerId: "ana" }).length).toBeGreaterThan(0));
+  it("blocks notes and day-off markers", () => {
+    expect(isTimedWork(row("a", "2026-12-10", "OPEN", null, null, "Break Coverage"))).toBe(false);
+    expect(isTimedWork(row("a", "2026-12-10", "OPEN", 540, 960, "PTO"))).toBe(false);
+    expect(swapProblems({ ...base, theirs: row("ben", "2026-12-12", "CLOSE", null, null, "Break Coverage") }).length).toBeGreaterThan(0);
+  });
+  it("blocks past days", () => expect(swapProblems({ ...base, today: "2026-12-11" }).join(" ")).toMatch(/already started/));
+  it("blocks marked shifts", () => expect(swapProblems({ ...base, marked: true }).join(" ")).toMatch(/marked/));
+  it("blocks a double booking for the person receiving the shift", () => {
+    const clash = row("ana", "2026-12-12", "SHIFT2", 900, 1200);
+    expect(swapProblems({ ...base, others: [mine, theirs, clash] }).join(" ")).toMatch(/double-booked/);
+  });
+  it("lets a same-day trade through (the shift given away does not clash)", () => {
+    const m = row("ana", "2026-12-12", "OPEN", 540, 960), t = row("ben", "2026-12-12", "CLOSE", 840, 1380);
+    expect(swapProblems({ ...base, mine: m, theirs: t, others: [m, t] })).toEqual([]);
+  });
+  it("blocks time off", () => {
+    expect(swapProblems({ ...base, blocked: [{ userId: "ben", date: "2026-12-10", slot: "OPEN" }], partnerName: "Ben" }).join(" ")).toMatch(/Ben has time off/);
+  });
+});
+
+describe("helpers", () => {
+  it("matches shifts by owner, day, slot and times", () => {
+    expect(sameShift(mine, { ...mine, id: "x" })).toBe(true);
+    expect(sameShift(mine, theirs)).toBe(false);
+    expect(shiftKey("ana", "2026-12-10", "OPEN", 540, 960)).toBe("ana|2026-12-10|OPEN|540|960");
+  });
+  it("uses the person's own column on the sheet when the shift moves", () => {
+    const week = [{ ...row("ben", "2026-12-08", "OPEN", 540, 960), nameOnSheet: "Ben R", jobTitle: "Lead", col: 4 }];
+    expect(identityFor(week, "ben", { name: "Ben Ross", scheduleName: null, jobTitle: "" })).toEqual({ nameOnSheet: "Ben R", jobTitle: "Lead", col: 4 });
+    expect(identityFor([], "ben", { name: "Ben Ross", scheduleName: "Ben R.", jobTitle: "Budtender" })).toEqual({ nameOnSheet: "Ben R.", jobTitle: "Budtender", col: 1000 });
+  });
+  it("treats both pending states as open", () => expect(OPEN_SWAP).toEqual(["PENDING_PARTNER", "PENDING_MANAGER"]));
+});
