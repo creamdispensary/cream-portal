@@ -36,18 +36,19 @@ const overlaps = (a: SwapRow, b: SwapRow) => { const [s1, e1] = span(a), [s2, e2
  * `marked` = either shift already carries a sick / PTO / no-show / requested-off mark.
  * `blocked` = (person, day, slot) already covered by approved or pending time off.
  */
-export function swapProblems(i: {
+export function swapIssues(i: {
   requesterId: string; partnerId: string; mine: SwapRow; theirs: SwapRow; others: SwapRow[];
-  marked: boolean; blocked: Blocked[]; today: string; partnerName?: string;
-}): string[] {
+  marked: boolean; blocked: Blocked[]; today: string; partnerName?: string; requesterName?: string;
+}): { problems: string[]; warnings: string[] } {
   const out: string[] = [];
+  const warn: string[] = []; // time off: shown to the managers, who decide
   const { mine, theirs } = i;
   const who = i.partnerName ?? "They";
   if (i.requesterId === i.partnerId) out.push("You can't swap with yourself.");
   if (!isTimedWork(mine) || !isTimedWork(theirs)) out.push("Only shifts that have start and end times can be swapped.");
   if (mine.date < i.today || theirs.date < i.today) out.push("Shifts that have already started their day can't be swapped. Pick a shift from today onward.");
   if (i.marked) out.push("One of the shifts is marked sick, PTO, no show or requested off, so it can't be swapped.");
-  if (out.length) return out;
+  if (out.length) return { problems: out, warnings: warn };
 
   // after the swap: requester holds `theirs`, partner holds `mine`
   const SLOT_WORD: Record<string, string> = { OPEN: "opening", SHIFT2: "mid-day", CLOSE: "closing" };
@@ -62,7 +63,7 @@ export function swapProblems(i: {
     if (off.has(incoming.slot)) {
       const words = SLOT_ORDER.filter((x) => off.has(x)).map((x) => SLOT_WORD[x]);
       const which = words.length === SLOT_ORDER.length ? "all day" : `for the ${words.join(" and ")} shift${words.length > 1 ? "s" : ""}`;
-      out.push(`${you ? "You are" : `${name} is`} scheduled off ${which} on ${day}, so ${you ? "you" : name} can't take the ${SLOT_WORD[incoming.slot] ?? "that"} shift.`);
+      warn.push(`${you ? "You are" : `${name} is`} scheduled off ${which} on ${day}, but ${you ? "you" : "they"} would take the ${SLOT_WORD[incoming.slot] ?? "that"} shift.`);
     }
     for (const o of i.others) {
       if (o.userId !== receiverId || o.date !== incoming.date) continue;
@@ -70,10 +71,13 @@ export function swapProblems(i: {
       if (isTimedWork(o) && overlaps(o, incoming)) out.push(`${you ? "You would" : `${name} would`} be double-booked on ${day} (${you ? "you already work" : "already works"} ${minutesToLabel(o.startMin!)} to ${minutesToLabel(o.endMin! % 1440)}).`);
     }
   };
-  check(i.requesterId, theirs, mine, "You");
+  check(i.requesterId, theirs, mine, i.requesterName ?? "You");
   check(i.partnerId, mine, theirs, who);
-  return [...new Set(out)];
+  return { problems: [...new Set(out)], warnings: [...new Set(warn)] };
 }
+
+/** Hard blocks only (time off is a warning for the managers, not a block). */
+export const swapProblems = (i: Parameters<typeof swapIssues>[0]): string[] => swapIssues(i).problems;
 
 /** Name, title and column a shift takes on when it moves to another person's column on the sheet. */
 export function identityFor(rowsThatWeek: SwapRow[], userId: string, user: { name: string; scheduleName: string | null; jobTitle: string }) {

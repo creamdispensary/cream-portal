@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { identityFor, isTimedWork, OPEN_SWAP, sameShift, shiftKey, swapProblems, type SwapRow } from "../lib/swapCore";
+import { identityFor, isTimedWork, OPEN_SWAP, sameShift, shiftKey, swapIssues, swapProblems, type SwapRow } from "../lib/swapCore";
 
 const row = (userId: string, date: string, slot: string, s: number | null, e: number | null, label = ""): SwapRow => ({ userId, date, slot, startMin: s, endMin: e, label, nameOnSheet: userId, jobTitle: "Budtender", col: 1 });
 const mine = row("ana", "2026-12-10", "OPEN", 540, 960);
@@ -24,15 +24,18 @@ describe("swapProblems", () => {
     const m = row("ana", "2026-12-12", "OPEN", 540, 960), t = row("ben", "2026-12-12", "CLOSE", 840, 1380);
     expect(swapProblems({ ...base, mine: m, theirs: t, others: [m, t] })).toEqual([]);
   });
-  it("blocks time off, naming the shifts and using correct grammar", () => {
-    const m = swapProblems({ ...base, blocked: [{ userId: "ben", date: "2026-12-10", slot: "OPEN" }], partnerName: "Ben" }).join(" ");
-    expect(m).toMatch(/Ben is scheduled off for the opening shift on .* so Ben can't take the opening shift/);
+  it("time off is a warning for the managers, not a block", () => {
+    const r = swapIssues({ ...base, blocked: [{ userId: "ben", date: "2026-12-10", slot: "OPEN" }], partnerName: "Ben" });
+    expect(r.problems).toEqual([]);
+    expect(r.warnings.join(" ")).toMatch(/Ben is scheduled off for the opening shift on .*, but they would take the opening shift/);
   });
-  it("tells you which shifts you are off, or that you are off all day", () => {
-    const off = (slots: string[]) => swapProblems({ ...base, theirs: row("ben", "2026-12-12", "OPEN", 540, 900), others: [mine, row("ben", "2026-12-12", "OPEN", 540, 900), ...slots.map((s) => row("ana", "2026-12-12", s, null, null, "TIME_OFF"))] }).join(" ");
-    expect(off(["OPEN", "SHIFT2"])).toMatch(/^You are scheduled off for the opening and mid-day shifts on .*, so you can't take the opening shift\.$/);
-    expect(off(["OPEN", "SHIFT2", "CLOSE"])).toMatch(/^You are scheduled off all day on /);
-    expect(off(["OPEN", "SHIFT2"])).not.toMatch(/You is|You has/);
+  it("names which shifts you are off, or that you are off all day, with correct grammar", () => {
+    const warn = (slots: string[], name?: string) => swapIssues({ ...base, requesterName: name, theirs: row("ben", "2026-12-12", "OPEN", 540, 900), others: [mine, row("ben", "2026-12-12", "OPEN", 540, 900), ...slots.map((s) => row("ana", "2026-12-12", s, null, null, "TIME_OFF"))] }).warnings.join(" ");
+    expect(warn(["OPEN", "SHIFT2"])).toMatch(/^You are scheduled off for the opening and mid-day shifts on .*, but you would take the opening shift\.$/);
+    expect(warn(["OPEN", "SHIFT2", "CLOSE"])).toMatch(/^You are scheduled off all day on /);
+    expect(warn(["OPEN"], "John W.")).toMatch(/^John W\. is scheduled off for the opening shift/);
+    expect(warn(["OPEN", "SHIFT2"])).not.toMatch(/You is|You has/);
+    expect(swapProblems({ ...base, others: [mine, theirs, row("ana", "2026-12-12", "CLOSE", null, null, "TIME_OFF")] })).toEqual([]);
   });
   it("does not block a gray regular day off", () => {
     const t = row("ben", "2026-12-12", "OPEN", 540, 900);

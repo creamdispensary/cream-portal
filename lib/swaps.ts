@@ -3,7 +3,7 @@ import { esc, sendMail } from "./mailer";
 import { notify } from "./notify";
 import { guarded } from "./safeWrite";
 import { emailNote, managerEmails, recipientsFor } from "./timeOffMail";
-import { identityFor, isTimedWork, describeSwapShift, OPEN_SWAP, shiftKey, swapProblems, type SwapRow } from "./swapCore";
+import { identityFor, isTimedWork, describeSwapShift, OPEN_SWAP, shiftKey, swapIssues, type SwapRow } from "./swapCore";
 import { addDays, mondayOf, todayNY } from "./time";
 import { SLOTS, slotsForShift } from "./week";
 
@@ -15,7 +15,7 @@ type ShiftDb = { id: string; userId: string | null; date: string; slot: string; 
 const asRow = (r: ShiftDb): SwapRow => ({ id: r.id, userId: r.userId, date: r.date, slot: r.slot, startMin: r.startMin, endMin: r.endMin, label: r.label, nameOnSheet: r.nameOnSheet, jobTitle: r.jobTitle, col: r.col });
 
 /** Everything that can stop a swap right now: overlap, time off, sick/PTO marks, past dates. */
-async function problemsFor(requesterId: string, partnerId: string, mine: ShiftDb, theirs: ShiftDb, partnerName: string, today: string) {
+async function problemsFor(requesterId: string, partnerId: string, mine: ShiftDb, theirs: ShiftDb, partnerName: string, today: string, requesterName?: string) {
   const dates = [...new Set([mine.date, theirs.date])];
   const [others, marks, offDays] = await Promise.all([
     prisma.scheduleShift.findMany({ where: { userId: { in: [requesterId, partnerId] }, date: { in: dates } } }),
@@ -25,7 +25,7 @@ async function problemsFor(requesterId: string, partnerId: string, mine: ShiftDb
   const hit = (m: { userId: string; date: string; slot: string }, r: ShiftDb) => m.userId === r.userId && m.date === r.date && (m.slot === "" || m.slot === r.slot);
   const marked = marks.some((m: { userId: string; date: string; slot: string }) => hit(m, mine) || hit(m, theirs));
   const blocked = offDays.flatMap((d: { date: string; shift: string; request: { userId: string } }) => slotsForShift(d.shift).map((i) => ({ userId: d.request.userId, date: d.date, slot: SLOTS[i] })));
-  return swapProblems({ requesterId, partnerId, mine: asRow(mine), theirs: asRow(theirs), others: others.map(asRow), marked, blocked, today, partnerName });
+  return swapIssues({ requesterId, partnerId, mine: asRow(mine), theirs: asRow(theirs), others: others.map(asRow), marked, blocked, today, partnerName, requesterName });
 }
 
 /** Upcoming shifts of this person that could be offered in a swap. */
@@ -63,8 +63,9 @@ export async function createSwap(me: { id: string; name: string; email: string }
   const partner = await prisma.user.findUnique({ where: { id: theirs.userId } });
   if (!partner || !partner.active) return fail("That employee isn't active.");
 
-  const problems = await problemsFor(me.id, partner.id, mine, theirs, partner.name, today);
-  if (problems.length) return fail(problems.join(" "));
+  const issues = await problemsFor(me.id, partner.id, mine, theirs, partner.name, today, me.name);
+  if (issues.problems.length) return fail(issues.problems.join(" "));
+  const heads = issues.warnings.length ? ` Heads-up for the manager: ${issues.warnings.join(" ")}` : ""; // time off does not block a request; the manager decides
   const open = await prisma.shiftSwap.findMany({ where: { status: { in: OPEN_SWAP } } });
   const keys = new Set(open.flatMap((s: { requesterId: string; partnerId: string; myDate: string; mySlot: string; myStart: number; myEnd: number; theirDate: string; theirSlot: string; theirStart: number; theirEnd: number }) => [shiftKey(s.requesterId, s.myDate, s.mySlot, s.myStart, s.myEnd), shiftKey(s.partnerId, s.theirDate, s.theirSlot, s.theirStart, s.theirEnd)]));
   if (keys.has(shiftKey(me.id, mine.date, mine.slot, mine.startMin!, mine.endMin!)) || keys.has(shiftKey(partner.id, theirs.date, theirs.slot, theirs.startMin!, theirs.endMin!)))
@@ -81,8 +82,8 @@ export async function createSwap(me: { id: string; name: string; email: string }
   if (!g.ok) return fail(g.error);
   const s = g.value as unknown as { myDesc: string; theirDesc: string; note: string };
   await notify(partner.id, "Shift swap request", `${me.name} would like to swap shifts with you: you take ${s.myDesc}, they take ${s.theirDesc}. Accept or decline on your Home page.`).catch(() => {});
-  const status = await mail(partner.email, [me.email], `Shift swap request from ${me.name}`, wrap(`${me.name} would like to swap shifts with you.`, `${swapTable({ requester: me, partner, myDesc: s.myDesc, theirDesc: s.theirDesc, note: s.note })}<p>Accept or decline on the portal Home page: <a href="${esc(appUrl())}">${esc(appUrl())}</a>. If you accept, a manager still has to approve it.</p>`));
-  return { ok: true, message: `Your request was sent to ${partner.name}. ${partner.name} has to accept first, then a manager approves it. ${status === "SENT" ? `${partner.name} was emailed and will also see it on their Home page.` : "They will see it on their Home page (the email could not be sent)."}` };
+  const status = await mail(partner.email, [me.email], `Shift swap request from ${me.name}`, wrap(`${me.name} would like to swap shifts with you.`, `${swapTable({ requester: me, partner, myDesc: s.myDesc, theirDesc: s.theirDesc, note: s.note })}${issues.warnings.length ? `<p><strong>Note:</strong> ${esc(issues.warnings.join(" "))} A manager will decide.</p>` : ""}<p>Accept or decline on the portal Home page: <a href="${esc(appUrl())}">${esc(appUrl())}</a>. If you accept, a manager still has to approve it.</p>`));
+  return { ok: true, message: `Your request was sent to ${partner.name}. ${partner.name} has to accept first, then a manager approves it.${heads ? ` ${issues.warnings.join(" ")} The manager will decide.` : ""} ${status === "SENT" ? `${partner.name} was emailed and will also see it on their Home page.` : "They will see it on their Home page (the email could not be sent)."}` };
 }
 
 /** The other employee accepts or declines. Accepting sends it to the managers. */
@@ -97,9 +98,11 @@ export async function answerSwap(me: { id: string; name: string }, id: string, a
     await mail(s.requester.email, [s.partner.email], `Shift swap declined by ${s.partner.name}`, wrap(`${s.partner.name} declined the shift swap.`, swapTable(s)));
     return { ok: true, message: "You declined the swap. Nothing changes on the schedule." };
   }
+  const warnings = await swapWarningsFor(s);
+  const warnText = warnings.length ? ` Note: ${warnings.join(" ")}` : "";
   const mgrs = await prisma.user.findMany({ where: { active: true, role: { in: ["MANAGER", "ADMIN"] } }, select: { id: true } });
-  for (const m of mgrs) await notify(m.id, "Shift swap needs approval", `${s.requester.name} and ${s.partner.name} want to swap: ${s.requester.name} gives ${s.myDesc}; ${s.partner.name} gives ${s.theirDesc}. Review under Manager > Shift Swaps.`).catch(() => {});
-  const status = await mail(s.requester.email, [...(await managerEmails()), s.partner.email], `Shift swap needs approval: ${s.requester.name} and ${s.partner.name}`, wrap(`${s.partner.name} accepted. A manager needs to approve this shift swap.`, `${swapTable(s)}<p>Any manager can approve or deny it under Manager &gt; Shift Swaps: <a href="${esc(appUrl())}/manager/swaps">${esc(appUrl())}/manager/swaps</a></p>`));
+  for (const m of mgrs) await notify(m.id, "Shift swap needs approval", `${s.requester.name} and ${s.partner.name} want to swap: ${s.requester.name} gives ${s.myDesc}; ${s.partner.name} gives ${s.theirDesc}. Review under Manager > Shift Swaps.${warnText}`).catch(() => {});
+  const status = await mail(s.requester.email, [...(await managerEmails()), s.partner.email], `Shift swap needs approval: ${s.requester.name} and ${s.partner.name}`, wrap(`${s.partner.name} accepted. A manager needs to approve this shift swap.`, `${swapTable(s)}${warnings.length ? `<p><strong>Note:</strong> ${esc(warnings.join(" "))}</p>` : ""}<p>Any manager can approve or deny it under Manager &gt; Shift Swaps: <a href="${esc(appUrl())}/manager/swaps">${esc(appUrl())}/manager/swaps</a></p>`));
   return { ok: true, message: `You accepted. Now a manager has to approve it. ${emailNote(status)}` };
 }
 
@@ -131,8 +134,8 @@ export async function decideSwap(mgr: { id: string; name: string }, id: string, 
   const mineRow = await prisma.scheduleShift.findFirst({ where: { userId: s.requesterId, date: s.myDate, slot: s.mySlot, startMin: s.myStart, endMin: s.myEnd } });
   const theirRow = await prisma.scheduleShift.findFirst({ where: { userId: s.partnerId, date: s.theirDate, slot: s.theirSlot, startMin: s.theirStart, endMin: s.theirEnd } });
   if (!mineRow || !theirRow) return fail("The schedule changed since this was requested (one of the shifts is no longer there). Deny it and ask them to request again.");
-  const problems = await problemsFor(s.requesterId, s.partnerId, mineRow, theirRow, s.partner.name, todayNY(now));
-  if (problems.length) return fail(`Can't approve right now: ${problems.join(" ")} You can deny it instead.`);
+  const issues = await problemsFor(s.requesterId, s.partnerId, mineRow, theirRow, s.partner.name, todayNY(now), s.requester.name);
+  if (issues.problems.length) return fail(`Can't approve right now: ${issues.problems.join(" ")} You can deny it instead.`); // time off is only a warning: the manager decides
 
   const rowsMine = await prisma.scheduleShift.findMany({ where: { userId: s.requesterId, date: { gte: mondayOf(s.theirDate), lte: addDays(mondayOf(s.theirDate), 6) } } });
   const rowsTheirs = await prisma.scheduleShift.findMany({ where: { userId: s.partnerId, date: { gte: mondayOf(s.myDate), lte: addDays(mondayOf(s.myDate), 6) } } });
@@ -159,4 +162,12 @@ async function finish(s: { requesterId: string; partnerId: string; requester: { 
   const body = `${swapTable(s)}<p>${approved ? "The schedule has been updated." : "The schedule stays as it was."} Decided by ${esc(by)}.${comment ? ` Comment: ${esc(comment)}` : ""}</p>`;
   for (const id of [s.requesterId, s.partnerId]) await notify(id, `Shift swap ${word}`, `The swap between ${s.requester.name} and ${s.partner.name} was ${word} by ${by}.${comment ? ` ${comment}` : ""}`).catch(() => {});
   await mail(s.requester.email, [...(await managerEmails()), s.partner.email], `Shift swap ${word}: ${s.requester.name} and ${s.partner.name}`, wrap(`The shift swap was ${word}.`, body));
+}
+
+/** Time-off notes for the manager page: who is scheduled off for the shift they would take (empty = no conflict). */
+export async function swapWarningsFor(s: { requesterId: string; partnerId: string; myDate: string; mySlot: string; myStart: number; myEnd: number; theirDate: string; theirSlot: string; theirStart: number; theirEnd: number; requester: { name: string }; partner: { name: string } }, now = new Date()): Promise<string[]> {
+  const mine = await prisma.scheduleShift.findFirst({ where: { userId: s.requesterId, date: s.myDate, slot: s.mySlot, startMin: s.myStart, endMin: s.myEnd } });
+  const theirs = await prisma.scheduleShift.findFirst({ where: { userId: s.partnerId, date: s.theirDate, slot: s.theirSlot, startMin: s.theirStart, endMin: s.theirEnd } });
+  if (!mine || !theirs) return [];
+  return (await problemsFor(s.requesterId, s.partnerId, mine, theirs, s.partner.name, todayNY(now), s.requester.name)).warnings;
 }

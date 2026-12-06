@@ -4,6 +4,7 @@ import Icon from "@/components/Icon";
 import { prisma } from "@/lib/db";
 import { SWAP_STATUS_LABEL } from "@/lib/swapCore";
 import { fmtDateTime } from "@/lib/time";
+import { swapWarningsFor } from "@/lib/swaps";
 import { decideSwapAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,7 @@ export default async function Swaps({ searchParams }: { searchParams: { error?: 
     prisma.shiftSwap.findMany({ where: { status: "PENDING_PARTNER" }, include: { requester: true, partner: true }, orderBy: { createdAt: "asc" } }),
     prisma.shiftSwap.findMany({ where: { status: { in: ["APPROVED", "DENIED", "DECLINED", "CANCELLED"] } }, include: { requester: true, partner: true }, orderBy: { createdAt: "desc" }, take: 40 }),
   ]);
+  const warnings = await Promise.all(waiting.map((s) => swapWarningsFor(s).catch(() => [] as string[])));
   return (
     <>
       <Flash error={searchParams.error} ok={searchParams.ok} />
@@ -24,11 +26,11 @@ export default async function Swaps({ searchParams }: { searchParams: { error?: 
           <table>
             <thead><tr><th>Asked</th><th>Employee</th><th>Gives</th><th>Employee</th><th>Gives</th><th>Decision</th></tr></thead>
             <tbody>
-              {waiting.map((s) => (
+              {waiting.map((s, n) => (
                 <tr key={s.id}>
                   <td>{fmtDateTime(s.createdAt)}</td>
                   <td><b>{s.requester.name}</b></td><td>{s.myDesc}</td>
-                  <td><b>{s.partner.name}</b></td><td>{s.theirDesc}{s.note ? <div className="muted">“{s.note}”</div> : null}</td>
+                  <td><b>{s.partner.name}</b></td><td>{s.theirDesc}{s.note ? <div className="muted">“{s.note}”</div> : null}{warnings[n]?.length ? <div style={{ color: "var(--red, #C92A27)", fontWeight: 600 }}>⚠ {warnings[n].join(" ")}</div> : null}</td>
                   <td>
                     <form action={decideSwapAction} style={{ display: "grid", gap: 6 }}>
                       <input type="hidden" name="id" value={s.id} />
