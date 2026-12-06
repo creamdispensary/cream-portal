@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { putEmployeeNote } from "./drive";
+import { retryManualNotes } from "./notesToFile";
 import { driveConfigured } from "./driveCore";
 import { sendMail } from "./mailer";
 import { notify } from "./notify";
@@ -121,7 +122,8 @@ export async function retryFailedNotes() {
   await setStatus("lastNoteRetry", String(Date.now()));
   const bad = await prisma.breakCheck.findMany({ where: { status: "DENIED", noteStatus: { not: "SAVED" } }, take: 10 });
   for (const b of bad) await saveNoteToDrive(b.id);
-  return { notesRetried: bad.length };
+  const manual = await retryManualNotes().catch(() => 0);
+  return { notesRetried: bad.length + manual };
 }
 
 /** Everything the background check runs: both alerts, plus retrying any Drive uploads that failed. */

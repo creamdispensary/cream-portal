@@ -168,7 +168,7 @@ export function wrap(text: string, width: number): string[] {
   return out;
 }
 
-const pdfText = (s: string) => s.replace(/[^\x20-\x7e]/g, "?").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+const pdfText = (s: string) => s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, "-").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]/g, "?").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 
 /** A small, dependency-free PDF (Letter, Helvetica). Enough for a one-page note; flows to more pages if ever needed. */
 export function buildPdf(lines: { text: string; bold?: boolean }[]): Buffer {

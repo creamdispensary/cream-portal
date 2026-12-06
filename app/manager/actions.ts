@@ -8,6 +8,8 @@ import { prisma } from "@/lib/db";
 import { notify } from "@/lib/notify";
 import { guarded } from "@/lib/safeWrite";
 import { decideSwap } from "@/lib/swaps";
+import { validateManualNote } from "@/lib/noteToFileCore";
+import { saveManualNoteToDrive } from "@/lib/notesToFile";
 import { syncAll, syncOne } from "@/lib/hrFolders";
 import { runBackup, tick } from "@/lib/monitor";
 import { raiseAlert } from "@/lib/sentinel";
@@ -453,4 +455,24 @@ export async function decideSwapAction(formData: FormData) {
   const r = await decideSwap({ id: me.id, name: me.name }, String(formData.get("id") ?? ""), approve, String(formData.get("comment") ?? ""));
   revalidatePath("/"); revalidatePath("/manager/swaps"); revalidatePath("/manager/schedule");
   back(safeReturnTo(formData.get("returnTo"), "/manager/swaps"), r.ok ? "ok" : "error", r.ok ? r.message : r.error);
+}
+
+/* ---------- manager-written Notes To File ---------- */
+export async function createNoteToFile(formData: FormData) {
+  const me = await requireManager();
+  const user = await prisma.user.findUnique({ where: { id: String(formData.get("userId") ?? "") } });
+  if (!user) back("/manager/notes", "error", "Pick an employee.");
+  const v = validateManualNote({ ...Object.fromEntries(formData), employeeName: user!.name }, todayNY());
+  if (!v.ok) back("/manager/notes", "error", v.error);
+  const row = await prisma.noteToFile.create({ data: { ...v.value!, userId: user!.id, createdById: me.id, createdByName: me.name } });
+  const r = await saveManualNoteToDrive(row.id);
+  revalidatePath("/manager/notes");
+  back("/manager/notes", r.ok ? "ok" : "error", `Note To File created for ${user!.name}. ${r.message}`);
+}
+
+export async function retryManualNote(formData: FormData) {
+  await requireManager();
+  const r = await saveManualNoteToDrive(String(formData.get("id") ?? ""));
+  revalidatePath("/manager/notes");
+  back("/manager/notes", r.ok ? "ok" : "error", r.message);
 }

@@ -271,3 +271,26 @@ model ShiftSwap {
 
   @@index([status])
 }
+
+/// A manager-written Note To File (Manager > Notes To File). Saved as a PDF in the employee's "Note To Files" Drive folder.
+model NoteToFile {
+  id            String   @id @default(cuid())
+  userId        String
+  employeeName  String
+  position      String   @default("")
+  incidentDate  String
+  noteDate      String
+  managerName   String
+  description   String
+  actionTaken   String   @default("")
+  futureNotes   String   @default("")
+  createdById   String
+  createdByName String
+  createdAt     DateTime @default(now())
+  driveStatus   String   @default("PENDING") // PENDING | SAVED | FAILED
+  driveError    String   @default("")
+  driveFile     String   @default("")
+
+  @@index([createdAt])
+  @@index([userId])
+}
