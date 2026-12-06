@@ -9,7 +9,7 @@ export type SwapRow = {
 export type Blocked = { userId: string; date: string; slot: string };
 
 export const SLOT_LABEL: Record<string, string> = { OPEN: "Open", SHIFT2: "Shift 2", CLOSE: "Close" };
-const MARKER_LABELS = ["TIME_OFF", "PTO", "UNAVAILABLE"];
+const MARKER_LABELS = ["TIME_OFF", "PTO", "UNAVAILABLE"]; // not workable shifts (UNAVAILABLE = gray regular day off)
 
 /** A normal shift with start and end times (notes like "Break Coverage" and day-off markers cannot be swapped). */
 export const isTimedWork = (r: Pick<SwapRow, "startMin" | "endMin" | "label">): boolean =>
@@ -50,13 +50,24 @@ export function swapProblems(i: {
   if (out.length) return out;
 
   // after the swap: requester holds `theirs`, partner holds `mine`
+  const SLOT_WORD: Record<string, string> = { OPEN: "opening", SHIFT2: "mid-day", CLOSE: "closing" };
+  const SLOT_ORDER = ["OPEN", "SHIFT2", "CLOSE"];
   const check = (receiverId: string, incoming: SwapRow, leaving: SwapRow, name: string) => {
-    for (const b of i.blocked) if (b.userId === receiverId && b.date === incoming.date && b.slot === incoming.slot) out.push(`${name} has time off marked for ${describeSwapShift(incoming)}.`);
+    const you = name === "You";
+    const day = fmtDateLong(incoming.date);
+    // the shifts of that day this person is scheduled off for (black / PTO cells and time off requests; a gray regular day off does not block)
+    const off = new Set<string>();
+    for (const b of i.blocked) if (b.userId === receiverId && b.date === incoming.date) off.add(b.slot);
+    for (const o of i.others) if (o.userId === receiverId && o.date === incoming.date && MARKER_LABELS.includes(o.label) && o.label !== "UNAVAILABLE") off.add(o.slot);
+    if (off.has(incoming.slot)) {
+      const words = SLOT_ORDER.filter((x) => off.has(x)).map((x) => SLOT_WORD[x]);
+      const which = words.length === SLOT_ORDER.length ? "all day" : `for the ${words.join(" and ")} shift${words.length > 1 ? "s" : ""}`;
+      out.push(`${you ? "You are" : `${name} is`} scheduled off ${which} on ${day}, so ${you ? "you" : name} can't take the ${SLOT_WORD[incoming.slot] ?? "that"} shift.`);
+    }
     for (const o of i.others) {
       if (o.userId !== receiverId || o.date !== incoming.date) continue;
       if (sameShift(o, leaving)) continue; // that shift is being given away
-      if (MARKER_LABELS.includes(o.label) && o.slot === incoming.slot) { out.push(`${name} is marked off on ${fmtDateLong(incoming.date)}.`); continue; }
-      if (isTimedWork(o) && overlaps(o, incoming)) out.push(`${name} would be double-booked on ${fmtDateLong(incoming.date)} (already works ${minutesToLabel(o.startMin!)} to ${minutesToLabel(o.endMin! % 1440)}).`);
+      if (isTimedWork(o) && overlaps(o, incoming)) out.push(`${you ? "You would" : `${name} would`} be double-booked on ${day} (${you ? "you already work" : "already works"} ${minutesToLabel(o.startMin!)} to ${minutesToLabel(o.endMin! % 1440)}).`);
     }
   };
   check(i.requesterId, theirs, mine, "You");

@@ -73,6 +73,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
   const [swapOpts, setSwapOpts] = useState<{ id: string; label: string }[] | null>(null); // my shifts I could offer (view mode)
   const [swapMine, setSwapMine] = useState("");
   const [swapNote, setSwapNote] = useState("");
+  const [swapDone, setSwapDone] = useState(""); // confirmation shown after a swap request is sent
   const [ptoHours, setPtoHours] = useState<string | null>(null); // set while the "how many PTO hours?" box is open
   const [form, setForm] = useState({ start: "", end: "", label: "" });
   const wrap = useRef<HTMLDivElement>(null);
@@ -132,7 +133,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setPopErr("");
     setPtoHours(null);
-    setSwapOpts(null); setSwapMine(""); setSwapNote("");
+    setSwapOpts(null); setSwapMine(""); setSwapNote(""); setSwapDone("");
     if (mode === "view" && day.date >= today && cell.k === "work" && person.userId !== viewerId) fetch("/api/swap", { cache: "no-store" }).then((r) => r.json()).then((j) => { setSwapOpts(j.shifts ?? []); setSwapMine(j.shifts?.[0]?.id ?? ""); }).catch(() => setSwapOpts([]));
     setForm({ start: hhmm(cell.sm), end: hhmm(cell.em), label: cell.k === "work" && cell.text ? cell.text : "" });
     setPicked({ person, day, slot, cell, x: Math.max(8, Math.min(r.left, window.innerWidth - 300)), y: Math.min(r.bottom + 4, window.innerHeight - 330) });
@@ -150,7 +151,17 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
     router.refresh(); // update totals elsewhere on the page
     return true;
   };
-  const sendSwap = () => picked?.cell.sid && swapMine && send("/api/swap", { theirSid: picked.cell.sid, mySid: swapMine, note: swapNote });
+  const sendSwap = async () => {
+    if (!picked?.cell.sid || !swapMine) return;
+    setBusy(true); setPopErr("");
+    const r = await fetch("/api/swap", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theirSid: picked.cell.sid, mySid: swapMine, note: swapNote }) });
+    const j = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) { setPopErr(j.error ?? "Couldn't send that request."); return; }
+    setSwapDone(j.message ?? "Swap request sent.");
+    setNote(j.message ?? "Swap request sent.");
+    router.refresh();
+  };
   const mark = (kind: string) => picked?.cell.sid && send("/api/shift-mark", { sid: picked.cell.sid, kind });
   const removeMark = async () => {
     if (!picked?.cell.mark) return;
@@ -287,7 +298,13 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
           </div>
           {popErr && <div className="msg error" style={{ margin: ".4rem 0" }}>{popErr}</div>}
 
-          {mode === "view" && swappable(picked.person, picked.day, picked.cell) && (
+          {mode === "view" && swapDone && (
+            <div className="msg ok" role="status" style={{ margin: ".4rem 0" }}>
+              <strong>✓ Swap request sent.</strong> {swapDone}
+              <div style={{ marginTop: ".5rem" }}><button type="button" onClick={() => setPicked(null)}>Done</button></div>
+            </div>
+          )}
+          {mode === "view" && !swapDone && swappable(picked.person, picked.day, picked.cell) && (
             <div className="wk-menu">
               <strong>Request a shift swap</strong>
               <span className="muted">{picked.person.name} would take one of your shifts, and you would take this one. {picked.person.name} accepts first, then a manager approves.</span>

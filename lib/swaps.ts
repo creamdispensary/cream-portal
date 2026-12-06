@@ -82,7 +82,7 @@ export async function createSwap(me: { id: string; name: string; email: string }
   const s = g.value as unknown as { myDesc: string; theirDesc: string; note: string };
   await notify(partner.id, "Shift swap request", `${me.name} would like to swap shifts with you: you take ${s.myDesc}, they take ${s.theirDesc}. Accept or decline on your Home page.`).catch(() => {});
   const status = await mail(partner.email, [me.email], `Shift swap request from ${me.name}`, wrap(`${me.name} would like to swap shifts with you.`, `${swapTable({ requester: me, partner, myDesc: s.myDesc, theirDesc: s.theirDesc, note: s.note })}<p>Accept or decline on the portal Home page: <a href="${esc(appUrl())}">${esc(appUrl())}</a>. If you accept, a manager still has to approve it.</p>`));
-  return { ok: true, message: `Swap request sent to ${partner.name}. If they accept, a manager will approve it. ${status === "SENT" ? "They were emailed." : status === "LOGGED" ? "(Email isn't connected yet, so they will see it on their Home page.)" : "(The email could not be sent; they will still see it on their Home page.)"}` };
+  return { ok: true, message: `Your request was sent to ${partner.name}. ${partner.name} has to accept first, then a manager approves it. ${status === "SENT" ? `${partner.name} was emailed and will also see it on their Home page.` : "They will see it on their Home page (the email could not be sent)."}` };
 }
 
 /** The other employee accepts or declines. Accepting sends it to the managers. */
