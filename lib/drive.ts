@@ -249,3 +249,23 @@ export async function putEmployeeNote(name: string, file: string, data: Buffer, 
     throw e;
   }
 }
+
+/**
+ * Moves a note's PDF out of the employee's "Note To Files" folder into Google Drive's Trash (recoverable there for 30 days).
+ * Returns "trashed", or "missing" if the file (or folder) is not there any more. Never creates folders.
+ */
+export async function trashEmployeeNote(name: string, file: string): Promise<"trashed" | "missing"> {
+  try {
+    const base = await hrBase();
+    const found = await findEmployee(base, name);
+    if (!found) return "missing";
+    const notes = (await foldersIn(found.id, HR_FOLDERS.notes))[0];
+    if (!notes) return "missing";
+    const hits = (await listIn(notes.id)).filter((f) => f.name === file);
+    for (const h of hits) await patch(h.id, "", { trashed: true });
+    return hits.length ? "trashed" : "missing";
+  } catch (e) {
+    resetDriveCache();
+    throw e;
+  }
+}

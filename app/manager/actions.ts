@@ -10,6 +10,8 @@ import { guarded } from "@/lib/safeWrite";
 import { decideSwap } from "@/lib/swaps";
 import { validateManualNote } from "@/lib/noteToFileCore";
 import { saveManualNoteToDrive } from "@/lib/notesToFile";
+import { trashEmployeeNote } from "@/lib/drive";
+import { driveConfigured } from "@/lib/driveCore";
 import { syncAll, syncOne } from "@/lib/hrFolders";
 import { runBackup, tick } from "@/lib/monitor";
 import { raiseAlert } from "@/lib/sentinel";
@@ -439,6 +441,26 @@ export async function createNoteToFile(formData: FormData) {
   const r = await saveManualNoteToDrive(row.id);
   revalidatePath("/manager/notes");
   back("/manager/notes", r.ok ? "ok" : "error", `Note To File created for ${user!.name}. ${r.message}`);
+}
+
+/** Deletes a note: its PDF goes to Google Drive's Trash (recoverable there for 30 days), then the note leaves the portal's list. */
+export async function deleteNoteToFile(formData: FormData) {
+  await requireManager();
+  const n = await prisma.noteToFile.findUnique({ where: { id: String(formData.get("id") ?? "") } });
+  if (!n) return back("/manager/notes", "error", "That note was already deleted.");
+  let drive = "";
+  if (n.driveStatus === "SAVED" && n.driveFile && driveConfigured()) {
+    try {
+      const r = await trashEmployeeNote(n.employeeName, n.driveFile.split("/").pop() ?? "");
+      drive = r === "trashed" ? " Its PDF was moved to the Google Drive Trash." : " The PDF was no longer in Google Drive.";
+    } catch (e) {
+      // keep the note so the delete can be tried again, rather than leaving an orphaned PDF in Drive
+      return back("/manager/notes", "error", `Not deleted: Google Drive could not remove the PDF (${(e instanceof Error ? e.message : String(e)).slice(0, 120)}). Try again in a minute.`);
+    }
+  }
+  await prisma.noteToFile.delete({ where: { id: n.id } });
+  revalidatePath("/manager/notes");
+  back("/manager/notes", "ok", `Note To File for ${n.employeeName} (incident ${n.incidentDate}) deleted.${drive}`);
 }
 
 export async function retryManualNote(formData: FormData) {

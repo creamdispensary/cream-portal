@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { employeeFolderName, employeeNotesPath } from "../lib/driveCore";
-import { putEmployeeNote, resetDriveCache, syncEmployeeFolder } from "../lib/drive";
+import { putEmployeeNote, resetDriveCache, syncEmployeeFolder, trashEmployeeNote } from "../lib/drive";
 
 /** A tiny in-memory Google Drive, enough for the calls the HR folder code makes. */
 type F = { id: string; name: string; mimeType: string; parents: string[]; trashed: boolean; body?: string };
@@ -73,6 +73,16 @@ describe("HR & Employee Records in Drive", () => {
       "HR & Employee Records", "HR & Employee Records/Employees - Active", "HR & Employee Records/Employees - Active/John Walker",
       "HR & Employee Records/Employees - Active/John Walker/Note To Files", "HR & Employee Records/Employees - Terminated",
     ]);
+  });
+
+  it("trashes just the named note PDF, and reports a missing one", async () => {
+    await putEmployeeNote("John Walker", "keep.pdf", Buffer.from("a"), "application/pdf");
+    await putEmployeeNote("John Walker", "gone.pdf", Buffer.from("b"), "application/pdf");
+    expect(await trashEmployeeNote("John Walker", "gone.pdf")).toBe("trashed");
+    expect(d.tree().filter((x) => x.endsWith(".pdf"))).toEqual(["HR & Employee Records/Employees - Active/John Walker/Note To Files/keep.pdf"]);
+    expect(await trashEmployeeNote("John Walker", "gone.pdf")).toBe("missing");
+    expect(await trashEmployeeNote("Nobody Here", "x.pdf")).toBe("missing");
+    expect(d.tree().some((x) => x.includes("Nobody"))).toBe(false);
   });
 
   it("reuses an existing folder and only adds what is missing", async () => {
