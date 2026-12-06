@@ -134,7 +134,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
     setPopErr("");
     setPtoHours(null);
     setSwapOpts(null); setSwapMine(""); setSwapNote(""); setSwapDone("");
-    if (mode === "view" && day.date >= today && cell.k === "work" && person.userId !== viewerId) fetch("/api/swap", { cache: "no-store" }).then((r) => r.json()).then((j) => { setSwapOpts(j.shifts ?? []); setSwapMine(j.shifts?.[0]?.id ?? ""); }).catch(() => setSwapOpts([]));
+    if (mode === "view" && day.date >= today && cell.k === "work" && person.userId !== viewerId) fetch(`/api/swap?week=${day.date}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { setSwapOpts(j.shifts ?? []); setSwapMine(j.shifts?.[0]?.id ?? ""); }).catch(() => setSwapOpts([]));
     setForm({ start: hhmm(cell.sm), end: hhmm(cell.em), label: cell.k === "work" && cell.text ? cell.text : "" });
     setPicked({ person, day, slot, cell, x: Math.max(8, Math.min(r.left, window.innerWidth - 300)), y: Math.min(r.bottom + 4, window.innerHeight - 330) });
   };
@@ -307,8 +307,8 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
           {mode === "view" && !swapDone && swappable(picked.person, picked.day, picked.cell) && (
             <div className="wk-menu">
               <strong>Request a shift swap</strong>
-              <span className="muted">{picked.person.name} would take one of your shifts, and you would take this one. {picked.person.name} accepts first, then a manager approves.</span>
-              {swapOpts === null ? <span className="muted">Loading your shifts…</span> : swapOpts.length === 0 ? <span className="muted">You have no upcoming shifts that can be swapped.</span> : (
+              <span className="muted">{picked.person.name} would take one of your shifts from this same week, and you would take this one. {picked.person.name} accepts first, then a manager approves.</span>
+              {swapOpts === null ? <span className="muted">Loading your shifts…</span> : swapOpts.length === 0 ? <span className="muted">You have no shifts in that same week (Mon to Sun) that can be swapped. Swaps are only allowed within one week.</span> : (
                 <>
                   <label>{picked.person.name} takes my shift:
                     <select value={swapMine} onChange={(e) => setSwapMine(e.target.value)}>

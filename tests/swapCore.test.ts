@@ -14,6 +14,12 @@ describe("swapProblems", () => {
     expect(isTimedWork(row("a", "2026-12-10", "OPEN", 540, 960, "PTO"))).toBe(false);
     expect(swapProblems({ ...base, theirs: row("ben", "2026-12-12", "CLOSE", null, null, "Break Coverage") }).length).toBeGreaterThan(0);
   });
+  it("only allows swaps within the same Monday-to-Sunday week", () => {
+    const next = row("ben", "2026-12-14", "CLOSE", 840, 1380); // the following Monday
+    expect(swapProblems({ ...base, theirs: next, others: [mine, next] }).join(" ")).toMatch(/same week/);
+    const sun = row("ben", "2026-12-13", "CLOSE", 840, 1380); // Sunday of mine's week (Dec 10 is Thursday)
+    expect(swapProblems({ ...base, theirs: sun, others: [mine, sun] })).toEqual([]);
+  });
   it("blocks past days", () => expect(swapProblems({ ...base, today: "2026-12-11" }).join(" ")).toMatch(/already started/));
   it("blocks marked shifts", () => expect(swapProblems({ ...base, marked: true }).join(" ")).toMatch(/marked/));
   it("blocks a double booking for the person receiving the shift", () => {

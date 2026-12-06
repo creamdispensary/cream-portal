@@ -1,5 +1,5 @@
 /** Pure rules for shift swaps (no database), so they can be unit tested. */
-import { fmtDateLong, minutesToLabel } from "./time";
+import { fmtDateLong, minutesToLabel, mondayOf } from "./time";
 
 export type SwapRow = {
   id?: string; userId: string | null; date: string; slot: string;
@@ -47,6 +47,7 @@ export function swapIssues(i: {
   if (i.requesterId === i.partnerId) out.push("You can't swap with yourself.");
   if (!isTimedWork(mine) || !isTimedWork(theirs)) out.push("Only shifts that have start and end times can be swapped.");
   if (mine.date < i.today || theirs.date < i.today) out.push("Shifts that have already started their day can't be swapped. Pick a shift from today onward.");
+  if (mondayOf(mine.date) !== mondayOf(theirs.date)) out.push("Shifts can only be swapped within the same week (Monday to Sunday). Pick one of your shifts from the same week as the shift you clicked.");
   if (i.marked) out.push("One of the shifts is marked sick, PTO, no show or requested off, so it can't be swapped.");
   if (out.length) return { problems: out, warnings: warn };
 

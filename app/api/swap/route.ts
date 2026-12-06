@@ -2,14 +2,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
 import { createSwap, mySwapShifts } from "@/lib/swaps";
+import { isValidDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
 /** My upcoming shifts that could be offered in a swap (for the dropdown). */
-export async function GET() {
+export async function GET(req: NextRequest) {
   const me = await getCurrentUser();
   if (!me) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  return NextResponse.json({ shifts: await mySwapShifts(me.id) });
+  const week = req.nextUrl.searchParams.get("week") ?? "";
+  return NextResponse.json({ shifts: await mySwapShifts(me.id, new Date(), isValidDate(week) ? week : undefined) });
 }
 
 /** Ask to swap: theirSid = the shift I clicked, mySid = my shift I give in return. */

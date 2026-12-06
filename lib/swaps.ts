@@ -29,7 +29,7 @@ async function problemsFor(requesterId: string, partnerId: string, mine: ShiftDb
 }
 
 /** Upcoming shifts of this person that could be offered in a swap. */
-export async function mySwapShifts(userId: string, now = new Date()) {
+export async function mySwapShifts(userId: string, now = new Date(), weekOf?: string) {
   const today = todayNY(now);
   const [rows, marks, open] = await Promise.all([
     prisma.scheduleShift.findMany({ where: { userId, date: { gte: today, lte: addDays(today, 60) } }, orderBy: [{ date: "asc" }, { startMin: "asc" }] }),
@@ -39,7 +39,7 @@ export async function mySwapShifts(userId: string, now = new Date()) {
   const busy = new Set<string>();
   for (const s of open) { busy.add(shiftKey(s.requesterId, s.myDate, s.mySlot, s.myStart, s.myEnd)); busy.add(shiftKey(s.partnerId, s.theirDate, s.theirSlot, s.theirStart, s.theirEnd)); }
   return rows
-    .filter((r: ShiftDb) => isTimedWork(r) && !marks.some((m: { date: string; slot: string }) => m.date === r.date && (m.slot === "" || m.slot === r.slot)) && !busy.has(shiftKey(userId, r.date, r.slot, r.startMin!, r.endMin!)))
+    .filter((r: ShiftDb) => (!weekOf || mondayOf(r.date) === mondayOf(weekOf)) && isTimedWork(r) && !marks.some((m: { date: string; slot: string }) => m.date === r.date && (m.slot === "" || m.slot === r.slot)) && !busy.has(shiftKey(userId, r.date, r.slot, r.startMin!, r.endMin!)))
     .map((r: ShiftDb) => ({ id: r.id, date: r.date, label: describeSwapShift(r) }));
 }
 
