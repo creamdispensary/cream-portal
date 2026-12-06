@@ -434,8 +434,8 @@ export async function createNoteToFile(formData: FormData) {
   const user = await prisma.user.findUnique({ where: { id: String(formData.get("userId") ?? "") } });
   if (!user) back("/manager/notes", "error", "Pick an employee.");
   const v = validateManualNote({ ...Object.fromEntries(formData), employeeName: user!.name }, todayNY());
-  if (!v.ok) back("/manager/notes", "error", v.error);
-  const row = await prisma.noteToFile.create({ data: { ...v.value!, userId: user!.id, createdById: me.id, createdByName: me.name } });
+  if (!v.ok) return back("/manager/notes", "error", v.error);
+  const row = await prisma.noteToFile.create({ data: { ...v.value, userId: user!.id, createdById: me.id, createdByName: me.name } });
   const r = await saveManualNoteToDrive(row.id);
   revalidatePath("/manager/notes");
   back("/manager/notes", r.ok ? "ok" : "error", `Note To File created for ${user!.name}. ${r.message}`);
