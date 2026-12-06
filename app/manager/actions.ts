@@ -19,7 +19,6 @@ import { DEFAULT_JC_ZIPS, DEFAULT_PAYROLL_SETTINGS } from "@/lib/payroll";
 import { parseContact } from "@/lib/contact";
 import { savePayrollSettings } from "@/lib/settings";
 import { describeShifts } from "@/lib/shifts";
-import { saveNoteToDrive } from "@/lib/shiftAlerts";
 import { planSimulation, SIM_NOTE } from "@/lib/simulate";
 import { addDays, fmtDateLong, fmtDateTime, isValidDate, mondayOf, nyLocalToUtc, toNYDate, todayNY } from "@/lib/time";
 
@@ -418,34 +417,6 @@ export async function runChecksNow() {
   await requireAdmin();
   const ok = await tick();
   back("/manager/health", ok ? "ok" : "error", ok ? "All checks passed." : "A check failed. Alerts were sent; see the list below.");
-}
-
-/* ---------- break alerts (any manager) ---------- */
-/** Answer "is it approved that this employee took no break?". "no" creates the Note To File right away and saves it to Drive. */
-export async function decideBreakCheck(formData: FormData) {
-  const me = await requireManager();
-  const id = String(formData.get("id") ?? "");
-  const approve = String(formData.get("answer")) === "yes";
-  const bc = await prisma.breakCheck.findUnique({ where: { id }, include: { user: true } });
-  if (!bc) back("/manager/breaks", "error", "That alert no longer exists.");
-  if (bc!.status !== "PENDING") back("/manager/breaks", "error", `Already answered (${bc!.status === "APPROVED" ? "approved" : "not approved"}).`);
-  // claim it first so two managers answering at the same moment cannot create two notes
-  const claimed = await prisma.breakCheck.updateMany({
-    where: { id, status: "PENDING" },
-    data: { status: approve ? "APPROVED" : "DENIED", decidedById: me.id, decidedByName: me.name, decidedAt: new Date() },
-  });
-  if (claimed.count === 0) back("/manager/breaks", "error", "Another manager just answered this one.");
-  revalidatePath("/manager/breaks");
-  if (approve) back("/manager/breaks", "ok", `Approved: no note needed for ${bc!.user.name}.`);
-  const r = await saveNoteToDrive(id);
-  back("/manager/breaks", r.ok ? "ok" : "error", `Not approved. ${r.message}`);
-}
-
-export async function retryBreakNote(formData: FormData) {
-  await requireManager();
-  const r = await saveNoteToDrive(String(formData.get("id") ?? ""));
-  revalidatePath("/manager/breaks");
-  back("/manager/breaks", r.ok ? "ok" : "error", r.message);
 }
 
 /* ---------- shift swaps (any manager or admin can decide) ---------- */

@@ -1,16 +1,11 @@
 /**
- * Pure logic for the two shift alerts (no database, no network, so it can be unit tested):
- *   1. 4+ hours past the scheduled end and still clocked in
- *   2. scheduled 6+ hours, but no break of 20+ minutes during the shift
- * plus the Note To File PDF.
+ * Pure logic for the shift alert (no database, no network, so it can be unit tested):
+ * someone still clocked in 4+ hours past the end of their scheduled shift.
+ * Also holds the small PDF builder used by the Notes To File.
  */
 import { addDays, fmtDateLong, minutesToLabel, nyLocalToUtc } from "./time";
-import { employeeNotesPath } from "./driveCore";
 
 export const OVERSTAY_HOURS = 4;
-export const BREAK_SCHEDULE_MIN = 6 * 60; // scheduled this long or more => a break is expected
-export const BREAK_MIN_GAP = 20; // minutes clocked out to count as a break
-export const ALERT_HOUR_NY = 8; // the next-morning alert goes out at 8am New York time
 
 export type Sched = { startMin: number | null; endMin: number | null };
 export type Window = { startMin: number; endMin: number; minutes: number };
@@ -50,48 +45,9 @@ export function isOverstay(p: Punch, date: string, w: Window | null, now: Date):
 
 const mins = (a: Date, b: Date) => (b.getTime() - a.getTime()) / 60000;
 
-/** True when the punches show: clock out for 20+ minutes during the scheduled shift, then clock back in. */
-export function tookBreak(punches: Punch[], date: string, w: Window): boolean {
-  const done = punches.filter((p): p is { clockIn: Date; clockOut: Date } => p.clockOut !== null).sort((a, b) => a.clockIn.getTime() - b.clockIn.getTime());
-  const open = punches.some((p) => p.clockOut === null);
-  const from = minuteToInstant(date, w.startMin).getTime();
-  const to = minuteToInstant(date, w.endMin).getTime();
-  for (let i = 0; i < done.length; i++) {
-    const outAt = done[i].clockOut;
-    const next = done[i + 1]?.clockIn ?? (open ? punches.find((p) => p.clockOut === null)!.clockIn : null);
-    if (!next) continue;
-    if (mins(outAt, next) >= BREAK_MIN_GAP && outAt.getTime() >= from && outAt.getTime() < to) return true;
-  }
-  return false;
-}
-
-export type BreakVerdict = { alert: boolean; workedMin: number; reason: string };
-
-/**
- * Should the managers be asked about this employee-day?
- * Yes only when: scheduled 6+ hours, they actually worked (and finished), clocked 6+ hours, and took no 20-minute break.
- * Skipped while a punch is still open, so a forgotten clock-out is not mistaken for "no break" (it is checked again later).
- */
-export function breakVerdict(punches: Punch[], date: string, w: Window | null): BreakVerdict {
-  if (!w || w.minutes < BREAK_SCHEDULE_MIN) return { alert: false, workedMin: 0, reason: "scheduled under 6 hours" };
-  if (punches.length === 0) return { alert: false, workedMin: 0, reason: "no punches" };
-  if (punches.some((p) => p.clockOut === null)) return { alert: false, workedMin: 0, reason: "still clocked in" };
-  const workedMin = Math.round(punches.reduce((t, p) => t + mins(p.clockIn, p.clockOut!), 0));
-  if (workedMin < BREAK_SCHEDULE_MIN) return { alert: false, workedMin, reason: "worked under 6 hours" };
-  if (tookBreak(punches, date, w)) return { alert: false, workedMin, reason: "took a break" };
-  return { alert: true, workedMin, reason: "no break" };
-}
-
-/** Dates (oldest first) whose break check is due: only after 8am NY, yesterday and up to 2 days earlier, never before `since`. */
-export function breakDatesDue(todayNY: string, nyHour: number, since: string): string[] {
-  if (nyHour < ALERT_HOUR_NY) return [];
-  return [3, 2, 1].map((n) => addDays(todayNY, -n)).filter((d) => d >= since);
-}
-
 /* ---------- wording ---------- */
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const clock = (d: Date) => d.toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
-const hm = (m: number) => `${Math.floor(m / 60)}h ${String(Math.round(m % 60)).padStart(2, "0")}m`;
 
 export function punchSummary(punches: Punch[]): string {
   return [...punches].sort((a, b) => a.clockIn.getTime() - b.clockIn.getTime())
@@ -109,54 +65,7 @@ export function overstayEmail(a: { name: string; date: string; w: Window; clockI
   return { subject, html, popup: `${a.name} is still clocked in, ${OVERSTAY_HOURS}+ hours past the end of their shift (${sched}). They may have forgotten to clock out. Check Time Cards.` };
 }
 
-export function breakEmail(a: { name: string; date: string; w: Window; workedMin: number; punches: Punch[]; appUrl: string }) {
-  const sched = `${minutesToLabel(a.w.startMin)} to ${minutesToLabel(a.w.endMin % 1440)}`;
-  const subject = `Approve? ${a.name} took no break on ${fmtDateLong(a.date)}`;
-  const html = `<p><b>${esc(a.name)}</b> was scheduled for ${esc(hm(a.w.minutes))} on ${esc(fmtDateLong(a.date))} (${esc(sched)}) and did not take a break.</p>
-<p>Punches: ${esc(punchSummary(a.punches))}<br>Total clocked: ${esc(hm(a.workedMin))}. No clock-out of ${BREAK_MIN_GAP}+ minutes was recorded during the shift.</p>
-<p><b>Is it approved for this employee not to take a break?</b></p>
-<p>Answer <b>Approved</b> or <b>Not approved</b> here (sign-in required):<br><a href="${esc(a.appUrl)}/manager/breaks">${esc(a.appUrl)}/manager/breaks</a></p>
-<p>If you choose <b>Not approved</b>, a Note To File is created right away and saved in the employee's folder in Google Drive (HR &amp; Employee Records &gt; Employees - Active &gt; the employee &gt; Note To Files).</p>`;
-  return { subject, html, popup: `${a.name} was scheduled ${hm(a.w.minutes)} on ${fmtDateLong(a.date)} and took no break. Is that approved? Answer under Manager > Break Alerts.` };
-}
-
-/* ---------- Note To File ---------- */
-export type NoteInput = {
-  name: string; jobTitle: string; date: string; w: Window; punches: Punch[]; workedMin: number;
-  decidedBy: string; decidedAt: Date;
-};
-
-export const noteFolder = (employee: string) => employeeNotesPath(employee);
-export const noteFileName = (date: string) => `Note to File - ${date} - No break taken.pdf`;
-
-export function noteLines(n: NoteInput): { text: string; bold?: boolean; gap?: boolean }[] {
-  const sched = `${minutesToLabel(n.w.startMin)} to ${minutesToLabel(n.w.endMin % 1440)}`;
-  const when = n.decidedAt.toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "long", timeStyle: "short" });
-  return [
-    { text: "CREAM  -  NOTE TO FILE", bold: true },
-    { text: "", gap: true },
-    { text: `Employee: ${n.name}${n.jobTitle ? ` (${n.jobTitle})` : ""}` },
-    { text: `Date of shift: ${fmtDateLong(n.date)}` },
-    { text: `Scheduled: ${sched} (${hm(n.w.minutes)})` },
-    { text: `Time clock: ${punchSummary(n.punches)}` },
-    { text: `Total clocked: ${hm(n.workedMin)}` },
-    { text: "", gap: true },
-    { text: "What happened", bold: true },
-    { text: `The employee was scheduled for 6 or more hours and the time clock shows no break of at least ${BREAK_MIN_GAP} minutes (clock out, then clock back in) during the shift.` },
-    { text: "", gap: true },
-    { text: "Manager decision", bold: true },
-    { text: `Skipping the break was NOT approved. Decided by ${n.decidedBy} on ${when}.` },
-    { text: "", gap: true },
-    { text: "Employees scheduled for 6 or more hours are expected to take a break of at least 20 minutes during their shift." },
-    { text: "", gap: true },
-    { text: "" },
-    { text: "Manager signature: ______________________________   Date: ______________" },
-    { text: "" },
-    { text: "Employee signature: _____________________________   Date: ______________" },
-  ];
-}
-
-/** Word-wraps to a width (in characters). */
+/* ---------- PDF ---------- */
 export function wrap(text: string, width: number): string[] {
   if (!text) return [""];
   const out: string[] = [];
@@ -199,4 +108,3 @@ export function buildPdf(lines: { text: string; bold?: boolean }[]): Buffer {
   return Buffer.from(out, "latin1");
 }
 
-export const buildNotePdf = (n: NoteInput) => buildPdf(noteLines(n));
