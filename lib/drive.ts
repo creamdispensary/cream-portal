@@ -1,4 +1,4 @@
-import { classifyLegacy, DAILY_PREFIX, DB_PREFIX, DRIVE_FOLDERS, multipartBody, pruneByDate, q } from "./driveCore";
+import { classifyLegacy, DAILY_PREFIX, DB_PREFIX, DRIVE_FOLDERS, employeeFolderName, HR_FOLDERS, multipartBody, pruneByDate, q, type EmployeeStatus } from "./driveCore";
 
 const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
@@ -142,6 +142,110 @@ export async function putToDrive(folder: string, name: string, data: Buffer, mim
     await putFile(id, name, data, mime, await listIn(id));
   } catch (e) {
     folderCache.clear();
+    throw e;
+  }
+}
+
+/* ---------- HR & Employee Records ---------- */
+type DriveFile = { id: string; name: string; mimeType?: string };
+const hrCache: { hr?: string; active?: string; terminated?: string } = {};
+export const resetDriveCache = () => { tokenCache = null; rootCache = null; folderCache.clear(); delete hrCache.hr; delete hrCache.active; delete hrCache.terminated; };
+
+const patch = (id: string, query: string, body: object = {}) =>
+  call(`${API}/files/${id}${query}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const foldersIn = async (parent: string, name?: string) =>
+  (await json<{ files: DriveFile[] }>(`${API}/files?q=${encodeURIComponent(`'${parent}' in parents and mimeType='${FOLDER_MIME}' and trashed=false${name ? ` and name='${q(name)}'` : ""}`)}&fields=files(id,name)&pageSize=200`)).files;
+const makeFolder = async (name: string, parent?: string) =>
+  (await json<{ id: string }>(`${API}/files?fields=id`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, mimeType: FOLDER_MIME, ...(parent ? { parents: [parent] } : {}) }) })).id;
+const ensureChild = async (parent: string, name: string): Promise<{ id: string; created: boolean }> => {
+  const hit = (await foldersIn(parent, name))[0];
+  return hit ? { id: hit.id, created: false } : { id: await makeFolder(name, parent), created: true };
+};
+const allIn = async (parent: string) =>
+  (await json<{ files: DriveFile[] }>(`${API}/files?q=${encodeURIComponent(`'${parent}' in parents and trashed=false`)}&fields=files(id,name,mimeType)&pageSize=200`)).files;
+
+/** "HR & Employee Records" (HR_FOLDER_ID, or found by name anywhere in Drive, or created in My Drive) and its two employee folders. */
+async function hrBase(): Promise<{ hr: string; active: string; terminated: string }> {
+  if (hrCache.hr && hrCache.active && hrCache.terminated) return { hr: hrCache.hr, active: hrCache.active, terminated: hrCache.terminated };
+  let hr = process.env.HR_FOLDER_ID || "";
+  if (!hr) {
+    const found = await json<{ files: DriveFile[] }>(`${API}/files?q=${encodeURIComponent(`name='${q(HR_FOLDERS.root)}' and mimeType='${FOLDER_MIME}' and trashed=false`)}&fields=files(id,name)&spaces=drive`);
+    hr = found.files[0]?.id ?? (await makeFolder(HR_FOLDERS.root));
+  }
+  const active = (await ensureChild(hr, HR_FOLDERS.active)).id;
+  const terminated = (await ensureChild(hr, HR_FOLDERS.terminated)).id;
+  Object.assign(hrCache, { hr, active, terminated });
+  return { hr, active, terminated };
+}
+
+type Base = Awaited<ReturnType<typeof hrBase>>;
+async function findEmployee(base: Base, name: string): Promise<{ id: string; where: EmployeeStatus } | null> {
+  const folder = employeeFolderName(name);
+  const a = (await foldersIn(base.active, folder))[0];
+  if (a) return { id: a.id, where: "active" };
+  const t = (await foldersIn(base.terminated, folder))[0];
+  return t ? { id: t.id, where: "terminated" } : null;
+}
+
+/** Moves everything from one folder into another (merging same-named subfolders), then trashes the emptied folder. */
+async function mergeInto(src: string, dest: string): Promise<void> {
+  const have = await foldersIn(dest);
+  for (const f of await allIn(src)) {
+    const twin = f.mimeType === FOLDER_MIME ? have.find((h) => h.name === f.name) : undefined;
+    if (twin) await mergeInto(f.id, twin.id);
+    else await patch(f.id, `?addParents=${dest}&removeParents=${src}`);
+  }
+  await patch(src, "", { trashed: true });
+}
+
+export type FolderResult = { action: "created" | "verified" | "moved" | "merged" | "none"; renamed: boolean; notesCreated: boolean; path: string };
+
+/**
+ * Makes the employee's folder right: HR & Employee Records / Employees - Active (or Terminated) / <name> / Note To Files.
+ * An existing folder is reused (and a missing "Note To Files" folder is added); one in the other status folder is moved across.
+ * `create: false` (used for terminated people who never had a folder) leaves nothing behind when no folder exists.
+ */
+export async function syncEmployeeFolder(name: string, want: EmployeeStatus, opts: { oldName?: string; create?: boolean } = {}): Promise<FolderResult> {
+  try {
+    const base = await hrBase();
+    const folder = employeeFolderName(name);
+    const wantParent = want === "active" ? base.active : base.terminated;
+    const otherParent = want === "active" ? base.terminated : base.active;
+    let renamed = false;
+    if (opts.oldName && employeeFolderName(opts.oldName) !== folder) {
+      const old = await findEmployee(base, opts.oldName);
+      if (old && !(await findEmployee(base, name))) { await patch(old.id, "", { name: folder }); renamed = true; }
+    }
+    const here = (await foldersIn(wantParent, folder))[0];
+    const other = (await foldersIn(otherParent, folder))[0];
+    let id: string | undefined = here?.id;
+    let action: FolderResult["action"] = "verified";
+    if (here && other) { await mergeInto(other.id, here.id); action = "merged"; }
+    else if (!here && other) { await patch(other.id, `?addParents=${wantParent}&removeParents=${otherParent}`); id = other.id; action = "moved"; }
+    else if (!here) {
+      if (opts.create === false) return { action: "none", renamed, notesCreated: false, path: "" };
+      id = await makeFolder(folder, wantParent); action = "created";
+    }
+    const notes = await ensureChild(id!, HR_FOLDERS.notes);
+    return { action, renamed, notesCreated: notes.created, path: `${HR_FOLDERS.root}/${want === "active" ? HR_FOLDERS.active : HR_FOLDERS.terminated}/${folder}` };
+  } catch (e) {
+    resetDriveCache();
+    throw e;
+  }
+}
+
+/** Saves a file into the employee's "Note To Files" folder (creating the folder tree if needed). Returns the folder path used. */
+export async function putEmployeeNote(name: string, file: string, data: Buffer, mime: string): Promise<string> {
+  try {
+    let base = await hrBase();
+    let found = await findEmployee(base, name);
+    if (!found) { await syncEmployeeFolder(name, "active"); base = await hrBase(); found = await findEmployee(base, name); }
+    if (!found) throw new Error("The employee folder could not be created in Drive.");
+    const notes = await ensureChild(found.id, HR_FOLDERS.notes);
+    await putFile(notes.id, file, data, mime, await listIn(notes.id));
+    return `${HR_FOLDERS.root}/${found.where === "active" ? HR_FOLDERS.active : HR_FOLDERS.terminated}/${employeeFolderName(name)}/${HR_FOLDERS.notes}`;
+  } catch (e) {
+    resetDriveCache();
     throw e;
   }
 }

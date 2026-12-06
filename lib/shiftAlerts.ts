@@ -1,5 +1,5 @@
 import { prisma } from "./db";
-import { putToDrive } from "./drive";
+import { putEmployeeNote } from "./drive";
 import { driveConfigured } from "./driveCore";
 import { sendMail } from "./mailer";
 import { notify } from "./notify";
@@ -104,9 +104,9 @@ export async function saveNoteToDrive(id: string): Promise<{ ok: boolean; messag
     return { ok: false, message: "Google Drive is not connected yet, so the note was not saved there. You can download it and retry later." };
   }
   try {
-    await putToDrive(n.folder, n.file, n.pdf, "application/pdf");
-    await prisma.breakCheck.update({ where: { id }, data: { noteStatus: "SAVED", noteError: "", noteFile: `${n.folder}/${n.file}` } });
-    return { ok: true, message: `Note To File saved in Drive: ${n.folder}` };
+    const folder = await putEmployeeNote(n.bc.user.name, n.file, n.pdf, "application/pdf");
+    await prisma.breakCheck.update({ where: { id }, data: { noteStatus: "SAVED", noteError: "", noteFile: `${folder}/${n.file}` } });
+    return { ok: true, message: `Note To File saved in Drive: ${folder}` };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await prisma.breakCheck.update({ where: { id }, data: { noteStatus: "FAILED", noteError: msg.slice(0, 300) } });

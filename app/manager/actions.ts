@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { notify } from "@/lib/notify";
 import { guarded } from "@/lib/safeWrite";
 import { decideSwap } from "@/lib/swaps";
+import { syncAll, syncOne } from "@/lib/hrFolders";
 import { runBackup, tick } from "@/lib/monitor";
 import { raiseAlert } from "@/lib/sentinel";
 import { esc, sendMail } from "@/lib/mailer";
@@ -70,7 +71,7 @@ export async function saveUser(formData: FormData) {
     role: admin ? d.role : existing?.role ?? "EMPLOYEE",
     payRateCents: admin ? dollarsToCents(d.pay) : existing?.payRateCents ?? 0,
     ptoEnabled: admin ? formData.get("ptoEnabled") === "on" : existing?.ptoEnabled ?? false,
-    active: admin ? formData.get("active") === "on" || !id : existing?.active ?? true,
+    active: admin ? formData.get("active") === "on" : existing?.active ?? true,
   };
   try {
     if (id) {
@@ -85,27 +86,35 @@ export async function saveUser(formData: FormData) {
     throw e;
   }
   revalidatePath("/manager/employees");
-  back("/manager/employees", "ok", `Saved ${d.name}.`);
+  // Drive: a new active employee gets a folder; a rename or a change of Active status updates the folder. Drive trouble never blocks the save.
+  let driveNote = "";
+  if (!existing && data.active) driveNote = (await syncOne(d.name, true)).message;
+  else if (existing && (existing.name !== d.name || existing.active !== data.active)) driveNote = (await syncOne(d.name, data.active, { oldName: existing.name, create: data.active })).message;
+  back("/manager/employees", "ok", `Saved ${d.name}.${driveNote ? ` ${driveNote}` : ""}`);
 }
 
-/** Remove an employee. With no pay history they are deleted; otherwise they are deactivated so payroll reports stay correct. */
-export async function removeUser(formData: FormData) {
-  const me = await requireAdmin();
+/** Terminate an employee: they can no longer sign in, their history stays for payroll, and their Drive folder moves to "Employees - Terminated". */
+export async function terminateUser(formData: FormData) {
+  const me = await requireManager();
   const id = String(formData.get("id") ?? "");
-  const u = await prisma.user.findUnique({ where: { id }, include: { _count: { select: { timeEntries: true, requests: true, sickLogs: true } } } });
-  if (!u) back("/manager/employees", "error", "That employee no longer exists.");
-  const user = u!;
-  if (user.id === me.id) back("/manager/employees", "error", "You can't remove your own account.");
-  if (user.role === "ADMIN" && user.active && (await prisma.user.count({ where: { role: "ADMIN", active: true } })) <= 1) back("/manager/employees", "error", "That's the only active admin, so it can't be removed.");
-  const hasHistory = user._count.timeEntries + user._count.requests + user._count.sickLogs > 0;
-  if (hasHistory) {
-    await prisma.user.update({ where: { id }, data: { active: false } });
-    revalidatePath("/manager/employees");
-    back("/manager/employees", "ok", `${user.name} was removed from the active list and can no longer sign in. Their hours and pay history are kept for payroll reports.`);
-  }
-  await prisma.user.delete({ where: { id } });
+  const user = await prisma.user.findUnique({ where: { id } });
+  if (!user) back("/manager/employees", "error", "That employee no longer exists.");
+  const u = user!;
+  if (u.id === me.id) back("/manager/employees", "error", "You can't terminate your own account.");
+  if (u.role === "ADMIN" && !isAdmin(me)) back("/manager/employees", "error", "Only an admin can terminate an admin account.");
+  if (u.role === "ADMIN" && u.active && (await prisma.user.count({ where: { role: "ADMIN", active: true } })) <= 1) back("/manager/employees", "error", "That's the only active admin, so it can't be terminated.");
+  if (!u.active) back("/manager/employees", "error", `${u.name} is already terminated.`);
+  await prisma.user.update({ where: { id }, data: { active: false } });
   revalidatePath("/manager/employees");
-  back("/manager/employees", "ok", `${user.name} was removed.`);
+  const drive = await syncOne(u.name, false, { create: false });
+  back("/manager/employees", drive.ok ? "ok" : "error", `${u.name} was terminated and can no longer sign in. Their hours and pay history are kept for payroll reports. ${drive.message}`);
+}
+
+/** Repair button: make every employee's Drive folder match their status. */
+export async function syncDriveFolders() {
+  await requireManager();
+  const r = await syncAll();
+  back("/manager/employees", r.ok ? "ok" : "error", r.message);
 }
 
 /* ---------- time-off decisions (admin only) ---------- */

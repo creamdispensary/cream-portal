@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db";
 import { parseSchedulePdf } from "@/lib/schedulePdf";
 import { addDays } from "@/lib/time";
 import { matchUser } from "@/lib/match";
+import { putToDrive } from "@/lib/drive";
+import { driveConfigured, SCHEDULES_FOLDER, scheduleFileName } from "@/lib/driveCore";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -21,7 +23,8 @@ export async function POST(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Bad request." }, { status: 400 });
   }
-  const weeks = (await parseSchedulePdf(new Uint8Array(await file.arrayBuffer()))).filter((w) => w.weekStart);
+  const original = Buffer.from(await file.arrayBuffer());
+  const weeks = (await parseSchedulePdf(new Uint8Array(original))).filter((w) => w.weekStart);
   if (weeks.length === 0) return NextResponse.json({ error: "No schedule found in that PDF." }, { status: 422 });
 
   const users = await prisma.user.findMany({ where: { active: true } });
@@ -62,5 +65,17 @@ export async function POST(req: NextRequest) {
     }
   }
   await prisma.scheduleUpload.deleteMany({ where: { shifts: { none: {} } } });
-  return NextResponse.json({ postedDays: posted, replaced, skipped });
+
+  // keep an untouched copy of the PDF in Drive: <main folder> / Schedules / "Sept 14-20 (2026).pdf" (a re-upload of the same week replaces it)
+  let drive = "";
+  if (posted > 0) {
+    const starts = weeks.map((w) => w.weekStart).sort();
+    const name = scheduleFileName(starts[0], addDays(starts[starts.length - 1], 6));
+    if (!driveConfigured()) drive = "Google Drive isn't connected yet, so no copy of the PDF was saved.";
+    else {
+      try { await putToDrive(SCHEDULES_FOLDER, name, original, "application/pdf"); drive = `A copy of the PDF was saved in Drive: ${SCHEDULES_FOLDER} / ${name}`; }
+      catch (e) { drive = `The schedule was posted, but the copy could not be saved to Drive (${(e instanceof Error ? e.message : String(e)).slice(0, 100)}). Upload the PDF again later to save it.`; }
+    }
+  }
+  return NextResponse.json({ postedDays: posted, replaced, skipped, drive });
 }

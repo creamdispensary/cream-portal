@@ -36,3 +36,33 @@ export function classifyLegacy(name: string): "latest" | "daily" | "db" | null {
   if (/^cream-db-\d{4}-\d{2}-\d{2}\.json\.gz$/.test(name)) return "db";
   return null;
 }
+
+/** HR records live in their own tree, separate from the portal's data folder. */
+export const HR_FOLDERS = {
+  root: "HR & Employee Records",
+  active: "Employees - Active",
+  terminated: "Employees - Terminated",
+  notes: "Note To Files",
+} as const;
+export type EmployeeStatus = "active" | "terminated";
+
+/** The folder name for one employee ("John Walker"). Characters Drive or Windows dislike become dashes. */
+export const employeeFolderName = (name: string) => name.replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").trim() || "Unknown employee";
+
+/** Human-readable path of an employee's Note To Files folder. */
+export const employeeNotesPath = (name: string, status: EmployeeStatus = "active") =>
+  `${HR_FOLDERS.root}/${status === "active" ? HR_FOLDERS.active : HR_FOLDERS.terminated}/${employeeFolderName(name)}/${HR_FOLDERS.notes}`;
+
+/** Folder (inside the portal's main Drive folder) that holds a copy of every uploaded schedule PDF. */
+export const SCHEDULES_FOLDER = "Schedules";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec"];
+
+/** "Sept 14-20 (2026)", "Mar 30-Apr 5 (2026)", "Sept 30-Oct 6 (2024)" for a Monday-to-Sunday (or longer) range. Dates are YYYY-MM-DD. */
+export function scheduleFileName(start: string, end: string): string {
+  const [y1, m1, d1] = start.split("-").map(Number);
+  const [y2, m2, d2] = end.split("-").map(Number);
+  const year = y1 === y2 ? String(y1) : `${y1}-${y2}`;
+  const range = y1 === y2 && m1 === m2 ? `${MONTHS[m1 - 1]} ${d1}-${d2}` : `${MONTHS[m1 - 1]} ${d1}-${MONTHS[m2 - 1]} ${d2}`;
+  return `${range} (${year}).pdf`;
+}

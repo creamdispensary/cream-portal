@@ -5,6 +5,7 @@
  * plus the Note To File PDF.
  */
 import { addDays, fmtDateLong, minutesToLabel, nyLocalToUtc } from "./time";
+import { employeeNotesPath } from "./driveCore";
 
 export const OVERSTAY_HOURS = 4;
 export const BREAK_SCHEDULE_MIN = 6 * 60; // scheduled this long or more => a break is expected
@@ -115,7 +116,7 @@ export function breakEmail(a: { name: string; date: string; w: Window; workedMin
 <p>Punches: ${esc(punchSummary(a.punches))}<br>Total clocked: ${esc(hm(a.workedMin))}. No clock-out of ${BREAK_MIN_GAP}+ minutes was recorded during the shift.</p>
 <p><b>Is it approved for this employee not to take a break?</b></p>
 <p>Answer <b>Approved</b> or <b>Not approved</b> here (sign-in required):<br><a href="${esc(a.appUrl)}/manager/breaks">${esc(a.appUrl)}/manager/breaks</a></p>
-<p>If you choose <b>Not approved</b>, a Note To File is created right away and saved in the employee's folder in Google Drive.</p>`;
+<p>If you choose <b>Not approved</b>, a Note To File is created right away and saved in the employee's folder in Google Drive (HR &amp; Employee Records &gt; Employees - Active &gt; the employee &gt; Note To Files).</p>`;
   return { subject, html, popup: `${a.name} was scheduled ${hm(a.w.minutes)} on ${fmtDateLong(a.date)} and took no break. Is that approved? Answer under Manager > Break Alerts.` };
 }
 
@@ -125,7 +126,7 @@ export type NoteInput = {
   decidedBy: string; decidedAt: Date;
 };
 
-export const noteFolder = (employee: string) => `Notes to File/${employee.replace(/[\\/:*?"<>|]/g, "-").replace(/\s+/g, " ").trim() || "Unknown employee"}`;
+export const noteFolder = (employee: string) => employeeNotesPath(employee);
 export const noteFileName = (date: string) => `Note to File - ${date} - No break taken.pdf`;
 
 export function noteLines(n: NoteInput): { text: string; bold?: boolean; gap?: boolean }[] {

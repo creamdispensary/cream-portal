@@ -20,7 +20,7 @@ export default async function Breaks({ searchParams }: { searchParams: { error?:
       <Flash error={searchParams.error} ok={searchParams.ok} />
       <section className="card">
         <h2><Icon name="bell" size={22} />Needs your answer</h2>
-        <p className="muted">Each morning at 8am you are asked about anyone who was scheduled 6+ hours the day before and did not clock out for a break of at least 20 minutes. If you choose &ldquo;Not approved&rdquo;, a Note To File is created right away and saved in that employee&rsquo;s folder in Google Drive{driveConfigured() ? "" : " (Google Drive is not connected yet, so notes cannot be saved there until it is)"}.</p>
+        <p className="muted">Each morning at 8am you are asked about anyone who was scheduled 6+ hours the day before and did not clock out for a break of at least 20 minutes. If you choose &ldquo;Not approved&rdquo;, a Note To File is created right away and saved in Google Drive under HR &amp; Employee Records &gt; Employees - Active &gt; (the employee) &gt; Note To Files{driveConfigured() ? "" : " (Google Drive is not connected yet, so notes cannot be saved there until it is)"}.</p>
         {pending.length === 0 ? <p>Nothing waiting. Everyone who needed a break took one, or it was approved.</p> : (
           <table>
             <thead><tr><th>Employee</th><th>Shift day</th><th>Scheduled</th><th>Punches</th><th>Is it approved that they took no break?</th></tr></thead>

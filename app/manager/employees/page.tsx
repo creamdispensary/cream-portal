@@ -1,7 +1,7 @@
 import AddressFields from "@/components/AddressFields";
 import Flash from "@/components/Flash";
 import ConfirmButton from "@/components/ConfirmButton";
-import { removeUser, saveUser } from "../actions";
+import { saveUser, syncDriveFolders, terminateUser } from "../actions";
 import { isAdmin, requireManager } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { money } from "@/lib/payroll";
@@ -34,8 +34,11 @@ function UserFields({ u, admin }: { admin: boolean; u?: Awaited<ReturnType<typeo
       <AddressFields u={u} />
       {admin && <p><label className="inline"><input type="checkbox" name="ptoEnabled" defaultChecked={u?.ptoEnabled} /> PTO enabled (they can mark requested days as PTO)</label></p>}
       <p><label className="inline"><input type="checkbox" name="canEditEvents" defaultChecked={u?.canEditEvents} /> Can add and edit calendar events</label></p>
-      {admin && u && <p><label className="inline"><input type="checkbox" name="active" defaultChecked={u.active} /> Active (can sign in)</label></p>}
-      <p><button>{u ? "Save" : "Create employee"}</button></p>
+      {admin && <p><label className="inline"><input type="checkbox" name="active" defaultChecked={u ? u.active : true} /> Active (can sign in)</label></p>}
+      <p style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <button>{u ? "Save" : "Create employee"}</button>
+        {u && u.active && <ConfirmButton form={`terminate-${u.id}`} message={`Terminate ${u.name}? They will no longer be able to sign in, and their Google Drive folder moves to "Employees - Terminated". Their hours and pay history stay in the reports.`}>Terminate employee</ConfirmButton>}
+      </p>
     </>
   );
 }
@@ -50,12 +53,7 @@ export default async function Employees({ searchParams }: { searchParams: { erro
     <details className="edit" key={u.id}>
       <summary>{u.name} · {u.employmentType === "PART_TIME" ? "Part time" : "Full time"} · {u.jobTitle || "no title"} · {u.role === "ADMIN" ? "Admin" : u.role === "MANAGER" ? "Manager" : "Employee"} {admin ? ` · ${u.payType === "SALARY" ? `${money(u.payRateCents)}/yr` : `${money(u.payRateCents)}/hr`}` : ""}{u.active ? "" : " · INACTIVE"}</summary>
       {!admin && u.role === "ADMIN" ? <p className="muted">Only an admin can edit an admin account.</p> : <form action={saveUser}><UserFields u={u} admin={admin} /></form>}
-      {admin && u.active && (
-        <form action={removeUser} style={{ marginTop: ".4rem" }}>
-          <input type="hidden" name="id" value={u.id} />
-          <ConfirmButton message={`Remove ${u.name}? They won't be able to sign in. Their hours and pay history stay in the reports.`}>Remove employee</ConfirmButton>
-        </form>
-      )}
+      {u.active && <form id={`terminate-${u.id}`} action={terminateUser}><input type="hidden" name="id" value={u.id} /></form>}
     </details>
   );
   return (
@@ -63,12 +61,15 @@ export default async function Employees({ searchParams }: { searchParams: { erro
       <Flash error={searchParams.error} ok={searchParams.ok} />
       <section className="card">
         <h2>Employees</h2>
+        <form action={syncDriveFolders} style={{ marginBottom: ".6rem" }}>
+          <button className="ghost" title='Makes sure every active employee has a folder under "HR & Employee Records > Employees - Active", and moves terminated employees to "Employees - Terminated"'>Sync Drive folders</button>
+        </form>
         {users.map(row)}
       </section>
       {former.length > 0 && (
         <section className="card">
           <h2>Former employees</h2>
-          <p className="muted">Removed or inactive. Turn "Active" back on to restore someone.</p>
+          <p className="muted">Terminated or inactive. An admin can turn "Active" back on to restore someone; their Drive folder then moves back to "Employees - Active".</p>
           {former.map(row)}
         </section>
       )}

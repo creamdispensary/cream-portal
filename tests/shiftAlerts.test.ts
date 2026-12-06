@@ -87,7 +87,7 @@ describe("8am timing", () => {
 
 describe("Note To File", () => {
   it("folder and file names are safe and per employee", () => {
-    expect(noteFolder("Ana / Maria: Lopez")).toBe("Notes to File/Ana - Maria- Lopez");
+    expect(noteFolder("Ana / Maria: Lopez")).toBe("HR & Employee Records/Employees - Active/Ana - Maria- Lopez/Note To Files");
     expect(noteFileName(D)).toBe("Note to File - 2026-12-02 - No break taken.pdf");
   });
   it("makes a real PDF", () => {

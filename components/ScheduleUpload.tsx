@@ -39,7 +39,7 @@ export default function ScheduleUpload() {
     setBusy(false);
     if (!r.ok) return setErr(j.error ?? "Posting failed.");
     setWeeks(null);
-    setResult(`Posted ${j.postedDays} day(s).${j.replaced.length ? ` Replaced: ${j.replaced.join(", ")}.` : ""}${j.skipped.length ? ` Kept existing schedule for: ${j.skipped.join(", ")}.` : ""}`);
+    setResult(`Posted ${j.postedDays} day(s).${j.replaced.length ? ` Replaced: ${j.replaced.join(", ")}.` : ""}${j.skipped.length ? ` Kept existing schedule for: ${j.skipped.join(", ")}.` : ""}${j.drive ? ` ${j.drive}` : ""}`);
     if (file.current) file.current.value = "";
   };
 
