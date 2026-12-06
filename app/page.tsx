@@ -16,6 +16,7 @@ import { checkLongShifts } from "@/lib/alerts";
 import { checkOverstays } from "@/lib/shiftAlerts";
 import Icon from "@/components/Icon";
 import SwapsCard from "@/components/SwapsCard";
+import SwapQueue from "@/components/SwapQueue";
 
 export const dynamic = "force-dynamic";
 
@@ -123,6 +124,7 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
       <Flash error={searchParams.error} ok={searchParams.ok} />
       <NoticePopup notices={notices.map((n: { id: string; title: string; body: string; createdAt: Date }) => ({ id: n.id, title: n.title, body: n.body, when: fmtDateTime(n.createdAt) }))} />
       {user && isManager(user) && <TimeOffQueue me={user} returnTo="/" />}
+      {user && isManager(user) && <SwapQueue returnTo="/" />}
       {!(user && user.payType === "SALARY") && <><section className="card"><h2><Icon name="clock" size={22} />Time Clock</h2>{clock}</section>
       <hr className="sep" /></>}
       {user && <SwapsCard userId={user.id} />}

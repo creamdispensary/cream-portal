@@ -102,7 +102,7 @@ export async function answerSwap(me: { id: string; name: string }, id: string, a
   const warnText = warnings.length ? ` Note: ${warnings.join(" ")}` : "";
   const mgrs = await prisma.user.findMany({ where: { active: true, role: { in: ["MANAGER", "ADMIN"] } }, select: { id: true } });
   for (const m of mgrs) await notify(m.id, "Shift swap needs approval", `${s.requester.name} and ${s.partner.name} want to swap: ${s.requester.name} gives ${s.myDesc}; ${s.partner.name} gives ${s.theirDesc}. Review under Manager > Shift Swaps.${warnText}`).catch(() => {});
-  const status = await mail(s.requester.email, [...(await managerEmails()), s.partner.email], `Shift swap needs approval: ${s.requester.name} and ${s.partner.name}`, wrap(`${s.partner.name} accepted. A manager needs to approve this shift swap.`, `${swapTable(s)}${warnings.length ? `<p><strong>Note:</strong> ${esc(warnings.join(" "))}</p>` : ""}<p>Any manager can approve or deny it under Manager &gt; Shift Swaps: <a href="${esc(appUrl())}/manager/swaps">${esc(appUrl())}/manager/swaps</a></p>`));
+  const status = await mail(s.requester.email, [...(await managerEmails()), s.partner.email], `Shift swap needs approval: ${s.requester.name} and ${s.partner.name}`, wrap(`${s.partner.name} accepted. A manager needs to approve this shift swap.`, `${swapTable(s)}${warnings.length ? `<p><strong>Note:</strong> ${esc(warnings.join(" "))}</p>` : ""}<p>Any manager can approve or deny it under Manager &gt; Shift Swaps: <a href="${esc(appUrl())}/login?next=/manager/swaps">Open Shift Swaps (sign in if asked)</a></p>`));
   return { ok: true, message: `You accepted. Now a manager has to approve it. ${emailNote(status)}` };
 }
 

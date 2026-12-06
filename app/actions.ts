@@ -29,11 +29,12 @@ export async function login(formData: FormData) {
   if (!user || !user.active || !ok) {
     const fresh = !rec || Date.now() - rec.first >= 15 * 60_000;
     attempts.set(email, { n: fresh ? 1 : rec!.n + 1, first: fresh ? Date.now() : rec!.first });
-    redirect("/login?error=Incorrect+email+or+password.");
+    redirect(`/login?error=Incorrect+email+or+password.${String(formData.get("next") ?? "").startsWith("/") ? `&next=${encodeURIComponent(String(formData.get("next")))}` : ""}`);
   }
   attempts.delete(email);
   await createSession(user.id);
-  redirect("/");
+  const next = String(formData.get("next") ?? "");
+  redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");
 }
 
 export async function logout() {

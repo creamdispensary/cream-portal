@@ -26,6 +26,8 @@ const back = (path: string, kind: "error" | "ok", msg: string): never =>
 /** Only allow redirects back into this site. */
 const safeReturn = (v: FormDataEntryValue | null) => { const x = String(v ?? ""); return x.startsWith("/") && !x.startsWith("//") ? x : "/manager/time-off"; };
 
+const safeReturnTo = (v: FormDataEntryValue | null, fallback: string) => { const x = String(v ?? ""); return x.startsWith("/") && !x.startsWith("//") ? x : fallback; };
+
 const dollarsToCents = (s: string) => Math.round(Number(s.replace(/[$,]/g, "")) * 100);
 
 /* ---------- employees (admin only) ---------- */
@@ -441,5 +443,5 @@ export async function decideSwapAction(formData: FormData) {
   const approve = String(formData.get("answer")) === "approve";
   const r = await decideSwap({ id: me.id, name: me.name }, String(formData.get("id") ?? ""), approve, String(formData.get("comment") ?? ""));
   revalidatePath("/"); revalidatePath("/manager/swaps"); revalidatePath("/manager/schedule");
-  back("/manager/swaps", r.ok ? "ok" : "error", r.ok ? r.message : r.error);
+  back(safeReturnTo(formData.get("returnTo"), "/manager/swaps"), r.ok ? "ok" : "error", r.ok ? r.message : r.error);
 }

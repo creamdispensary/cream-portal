@@ -1,5 +1,6 @@
 import { checkLongShifts } from "@/lib/alerts";
 import { runShiftAlerts } from "@/lib/shiftAlerts";
+import SwapQueue from "@/components/SwapQueue";
 import { prisma } from "@/lib/db";
 import { entryMinutes } from "@/lib/payroll";
 import { fmtDateTime, fmtDuration } from "@/lib/time";
@@ -16,6 +17,7 @@ export default async function Overview() {
   ]);
   return (
     <>
+      <SwapQueue returnTo="/manager" />
       <section className="card">
         <h2>Clocked in right now</h2>
         {open.length === 0 ? <p className="muted">Nobody is clocked in.</p> : (
