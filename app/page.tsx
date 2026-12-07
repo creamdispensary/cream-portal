@@ -7,6 +7,7 @@ import TimeOffQueue from "@/components/TimeOffQueue";
 import ConfirmButton from "@/components/ConfirmButton";
 import TimeOffForm from "@/components/TimeOffForm";
 import { getCurrentUser, isManager } from "@/lib/auth";
+import { avatarSrc } from "@/lib/avatarList";
 import { prisma } from "@/lib/db";
 import { describeShifts } from "@/lib/shifts";
 import { entryMinutes } from "@/lib/payroll";
@@ -114,7 +115,7 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
     <>
       {user && (
         <div className="hello">
-          <span className="badge-star" aria-hidden><Icon name="star" size={34} /></span>
+          {avatarSrc(user) ? <img className="hello-avatar" src={avatarSrc(user)!} alt="" /> : <span className="badge-star" aria-hidden><Icon name="star" size={34} /></span>}
           <div>
             <h1>{greeting()}, {user.name.split(" ")[0]}!</h1>
             <p>Here's everything you need for today. Let's do this.</p>

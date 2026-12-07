@@ -8,6 +8,7 @@ import { z } from "zod";
 import { checkLongShifts } from "@/lib/alerts";
 import { createSession, destroySession, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { clearAvatar, pickPreset } from "@/lib/avatars";
 import { esc } from "@/lib/mailer";
 import { mailRequesterAndManagers } from "@/lib/timeOffMail";
 import { guarded } from "@/lib/safeWrite";
@@ -211,4 +212,19 @@ export async function cancelSwapAction(formData: FormData) {
   const r = await cancelSwap({ id: me.id, name: me.name }, String(formData.get("id") ?? ""));
   revalidatePath("/"); revalidatePath("/manager/swaps");
   redirect(`/?${r.ok ? "ok" : "error"}=${encodeURIComponent(r.ok ? r.message : r.error)}`);
+}
+
+/* ---------- avatar (own profile picture) ---------- */
+export async function chooseAvatar(formData: FormData) {
+  const u = await requireUser();
+  const err = await pickPreset(u.id, String(formData.get("slug") ?? ""));
+  revalidatePath("/"); revalidatePath("/account/profile");
+  redirect(err ? `/account/profile?error=${encodeURIComponent(err)}#avatar` : "/account/profile?ok=Your+picture+was+saved.#avatar");
+}
+
+export async function removeAvatar() {
+  const u = await requireUser();
+  await clearAvatar(u.id);
+  revalidatePath("/"); revalidatePath("/account/profile");
+  redirect("/account/profile?ok=Your+picture+was+removed.+The+star+is+back.#avatar");
 }

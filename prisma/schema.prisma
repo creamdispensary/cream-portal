@@ -29,6 +29,9 @@ model User {
   addrState    String   @default("")
   addrZip      String   @default("")
   passwordHash String
+  avatarPreset String?  @unique // slug of a built-in avatar; unique so each picture belongs to one person at a time
+  avatarUpload Boolean  @default(false) // has uploaded their own picture (kept in UserAvatar)
+  avatarVer    Int      @default(0) // changes with every new upload so browsers refetch
   createdAt    DateTime @default(now())
 
   timeEntries TimeEntry[]
@@ -38,6 +41,13 @@ model User {
   breakChecks BreakCheck[]
   swapsRequested ShiftSwap[] @relation("SwapRequester")
   swapsReceived  ShiftSwap[] @relation("SwapPartner")
+}
+
+/// A person's own uploaded avatar (already cropped square and shrunk by the browser).
+model UserAvatar {
+  userId    String   @id
+  data      Bytes
+  updatedAt DateTime @updatedAt
 }
 
 model TimeEntry {

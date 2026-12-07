@@ -358,3 +358,14 @@ details.edit{background:#f7fbfd}
 .emp-pick-list{display:grid;gap:.15rem;max-height:200px;overflow:auto;padding:.5rem 0 .2rem}
 .emp-pick-tools{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.35rem}
 .emp-pick-tools .ghost{padding:.2rem .6rem;font-size:.85rem}
+
+/* avatars */
+.hello .hello-avatar{width:68px;height:68px;border-radius:50%;object-fit:cover;border:3px solid var(--cyan);box-shadow:4px 4px 0 var(--persian);flex:none;background:#fff}
+@media (max-width:640px){.hello .hello-avatar{width:52px;height:52px}}
+.av-now{display:flex;gap:1rem;align-items:center;margin:.4rem 0 .8rem}
+.av-round{width:72px;height:72px;border-radius:50%;overflow:hidden;background:var(--persian);color:#fff;display:flex;align-items:center;justify-content:center;border:3px solid var(--cyan);flex:none}
+.av-round img{width:100%;height:100%;object-fit:cover}
+.av-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:.7rem}
+.av-pick{display:flex;flex-direction:column;align-items:center;gap:.25rem;background:none;border:2px solid transparent;border-radius:14px;padding:.4rem;cursor:pointer;color:inherit;font-size:.72rem;line-height:1.15;box-shadow:none;min-height:0}
+.av-pick img{width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--line)}
+.av-pick:hover,.av-pick:focus-visible{border-color:var(--cyan);background:#f3f8fb}

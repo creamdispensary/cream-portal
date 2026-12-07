@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { isAdmin, requireAdmin, requireManager } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { clearAvatar } from "@/lib/avatars";
 import { notify } from "@/lib/notify";
 import { randomUUID } from "crypto";
 import { appendJournal, purgeEntryFromJournal } from "@/lib/journal";
@@ -82,6 +83,7 @@ export async function saveUser(formData: FormData) {
     if (id) {
       if (password && password.length < 8) back("/manager/employees", "error", "Password must be at least 8 characters.");
       await prisma.user.update({ where: { id }, data: { ...data, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) } });
+      if (existing!.active && !data.active) await clearAvatar(id); // deactivated: the picture goes back to the pool
     } else {
       if (password.length < 8) back("/manager/employees", "error", "Set a temporary password of at least 8 characters.");
       await prisma.user.create({ data: { ...data, passwordHash: await bcrypt.hash(password, 10) } });
@@ -110,6 +112,7 @@ export async function terminateUser(formData: FormData) {
   if (u.role === "ADMIN" && u.active && (await prisma.user.count({ where: { role: "ADMIN", active: true } })) <= 1) back("/manager/employees", "error", "That's the only active admin, so it can't be terminated.");
   if (!u.active) back("/manager/employees", "error", `${u.name} is already terminated.`);
   await prisma.user.update({ where: { id }, data: { active: false } });
+  await clearAvatar(id); // the picture goes back to the pool
   revalidatePath("/manager/employees");
   const drive = await syncOne(u.name, false, { create: false });
   back("/manager/employees", drive.ok ? "ok" : "error", `${u.name} was terminated and can no longer sign in. Their hours and pay history are kept for payroll reports. ${drive.message}`);
