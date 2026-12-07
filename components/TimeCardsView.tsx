@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { saveTimeEntry } from "@/app/manager/actions";
+import { deleteTimeEntry, saveTimeEntry } from "@/app/manager/actions";
 
 export type CardEntry = { id: string; inLabel: string; outLabel: string | null; totalLabel: string | null; inLocal: string; outLocal: string; note: string; edited: boolean };
 export type Card = { id: string; name: string; totalLabel: string; ptoLabel: string; sickLabel: string; entries: CardEntry[] };
@@ -8,7 +8,7 @@ export type Card = { id: string; name: string; totalLabel: string; ptoLabel: str
 /** What the "Adjust employee clock" window is working on: an existing punch, or a new one for someone. */
 type Adjust = { id: string; userId: string; name: string; inLocal: string; outLocal: string; note: string; isNew: boolean };
 
-export default function TimeCardsView({ cards, everyone, returnTo }: { cards: Card[]; everyone: { id: string; name: string }[]; returnTo: string }) {
+export default function TimeCardsView({ cards, everyone, returnTo, admin }: { cards: Card[]; everyone: { id: string; name: string }[]; returnTo: string; admin: boolean }) {
   const [q, setQ] = useState("");
   const [adj, setAdj] = useState<Adjust | null>(null);
   const [openCount, setOpenCount] = useState(0); // changes each time the window opens, so its fields start fresh
@@ -73,7 +73,13 @@ export default function TimeCardsView({ cards, everyone, returnTo }: { cards: Ca
               <label>Comment</label>
               <textarea name="note" rows={4} defaultValue={adj.isNew ? "" : adj.note} />
             </div>
-            <div className="tc-dfoot"><button>Adjust</button></div>
+            <div className="tc-dfoot">
+              {admin && !adj.isNew && (
+                <button type="submit" formAction={deleteTimeEntry} formNoValidate className="danger tc-del"
+                  onClick={(e) => { if (!window.confirm(`Delete this entire time entry for ${adj.name}? This also removes it from the logs and cannot be undone.`)) e.preventDefault(); }}>Delete</button>
+              )}
+              <button>Adjust</button>
+            </div>
           </form>
         )}
       </dialog>

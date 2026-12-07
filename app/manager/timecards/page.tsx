@@ -3,6 +3,7 @@ import TimeCardsView, { type Card } from "@/components/TimeCardsView";
 import WeekBoard from "@/components/WeekBoard";
 import SimulateForm from "@/components/SimulateForm";
 import ConfirmButton from "@/components/ConfirmButton";
+import { isAdmin, requireManager } from "@/lib/auth";
 import { loadAutoPto } from "@/lib/autoPto";
 import { clearSimulated, deleteSick, markSick } from "../actions";
 import { prisma } from "@/lib/db";
@@ -21,6 +22,7 @@ const KIND: Record<string, string> = { SICK: "Sick", PTO: "PTO", NO_SHOW: "No sh
 const SLOT: Record<string, string> = { OPEN: "Open", SHIFT2: "Mid", CLOSE: "Close", "": "Whole day" };
 
 export default async function Timecards({ searchParams }: { searchParams: { start?: string; end?: string; error?: string; ok?: string } }) {
+  const me = await requireManager();
   const now = new Date();
   const today = todayNY();
   const users = await prisma.user.findMany({ where: { active: true }, orderBy: { name: "asc" } });
@@ -81,7 +83,7 @@ export default async function Timecards({ searchParams }: { searchParams: { star
           <Link className="btn ghost" href={`/manager/timecards?start=${thisWeek.start}&end=${thisWeek.end}`}>This week</Link>
           <Link className="btn ghost" href={`/manager/timecards?start=${period.start}&end=${period.end}`}>Pay period</Link>
         </form>
-        <TimeCardsView cards={cards} everyone={users.map((u) => ({ id: u.id, name: u.name }))} returnTo={returnTo} />
+        <TimeCardsView cards={cards} everyone={users.map((u) => ({ id: u.id, name: u.name }))} returnTo={returnTo} admin={isAdmin(me)} />
       </section>
 
       <section className="card">

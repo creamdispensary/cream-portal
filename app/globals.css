@@ -352,3 +352,4 @@ details.edit{background:#f7fbfd}
 .tc-fields input,.tc-fields select,.tc-fields textarea{width:100%}
 .tc-dfoot{display:flex;justify-content:flex-end;border-top:1px solid #e4dfd0;padding-top:.9rem}
 .req{color:#C92A27;margin-left:.15rem}
+.tc-dfoot{justify-content:space-between}.tc-dfoot button:only-child{margin-left:auto}.tc-del{margin-right:auto}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planReconcile, type JournalLine } from "@/lib/journal";
+import { planReconcile, withoutEntry, type JournalLine } from "@/lib/journal";
 import { backupName, pruneList } from "@/lib/backupPlan";
 import { shouldSend } from "@/lib/throttle";
 
@@ -38,4 +38,23 @@ describe("alert throttle", () => {
     expect(shouldSend(1000, 30_000, 60_000)).toBe(false);
     expect(shouldSend(1000, 61_001, 60_000)).toBe(true);
   });
+});
+
+describe("deleting a time entry from the journal", () => {
+  const L = (o: object) => JSON.stringify(o);
+  const lines = [
+    L({ opId: "a", event: "CLOCK_IN", status: "intent", userId: "u1" }),
+    L({ opId: "a", event: "CLOCK_IN", status: "ok", userId: "u1", entryId: "E1" }),
+    L({ opId: "b", event: "CLOCK_OUT", status: "intent", userId: "u1" }),
+    L({ opId: "b", event: "CLOCK_OUT", status: "ok", userId: "u1", entryId: "E1" }),
+    L({ opId: "c", event: "TIME_CARD", status: "intent", data: { id: "E1" } }),
+    L({ opId: "d", event: "CLOCK_IN", status: "ok", userId: "u2", entryId: "E2" }),
+    "not json",
+  ];
+  it("drops every record of that entry (intent and ok lines) and nothing else", () => {
+    const r = withoutEntry(lines, "E1");
+    expect(r.removed).toBe(5);
+    expect(r.keep).toEqual([lines[5], "not json"]);
+  });
+  it("does nothing for an entry that is not there", () => expect(withoutEntry(lines, "zzz")).toEqual({ keep: lines, removed: 0 }));
 });

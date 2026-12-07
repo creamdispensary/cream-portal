@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readdir, readFile } from "fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, writeFile } from "fs/promises";
 import path from "path";
 import { DATA_DIR } from "./paths";
 
@@ -66,4 +66,37 @@ export function planReconcile(lines: JournalLine[], entries: DbPunch[]): Missing
     if (!present) out.push({ opId: l.opId, kind: l.event, userId: l.userId, at: l.at });
   }
   return out;
+}
+
+/**
+ * Pure: the journal lines that remain after a time entry is deleted. Every line that belongs to a save of that entry
+ * (matched by its entry id, or by the shared opId of the intent/ok/failed lines of the same save) is dropped.
+ * Lines that cannot be read are kept untouched.
+ */
+export function withoutEntry(rawLines: string[], entryId: string): { keep: string[]; removed: number } {
+  const parsed = rawLines.map((raw) => { try { return { raw, line: JSON.parse(raw) as JournalLine }; } catch { return { raw, line: null }; } });
+  const ops = new Set<string>();
+  for (const { line } of parsed) if (line && (line.entryId === entryId || (line.data as { id?: string } | undefined)?.id === entryId)) ops.add(line.opId);
+  const keep: string[] = [];
+  let removed = 0;
+  for (const { raw, line } of parsed) { if (line && ops.has(line.opId)) removed++; else keep.push(raw); }
+  return { keep, removed };
+}
+
+/** Removes every journal record of a deleted time entry from the monthly journal files. Returns how many lines went. */
+export async function purgeEntryFromJournal(entryId: string): Promise<number> {
+  let files: string[] = [];
+  try { files = (await readdir(DATA_DIR)).filter((f) => /^journal-\d{4}-\d{2}\.jsonl$/.test(f)); } catch { return 0; }
+  let total = 0;
+  for (const f of files) {
+    const file = path.join(DATA_DIR, f);
+    const lines = (await readFile(file, "utf8")).split("\n").filter((l) => l.trim());
+    const { keep, removed } = withoutEntry(lines, entryId);
+    if (!removed) continue;
+    const tmp = `${file}.tmp`;
+    await writeFile(tmp, keep.length ? keep.join("\n") + "\n" : "");
+    await rename(tmp, file); // swap in the cleaned file in one step
+    total += removed;
+  }
+  return total;
 }

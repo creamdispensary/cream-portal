@@ -6,6 +6,8 @@ import { z } from "zod";
 import { isAdmin, requireAdmin, requireManager } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { notify } from "@/lib/notify";
+import { randomUUID } from "crypto";
+import { appendJournal, purgeEntryFromJournal } from "@/lib/journal";
 import { guarded } from "@/lib/safeWrite";
 import { decideSwap } from "@/lib/swaps";
 import { validateManualNote } from "@/lib/noteToFileCore";
@@ -243,6 +245,23 @@ export async function saveTimeEntry(formData: FormData) {
   if (!saved.ok) back(returnTo, "error", "The time card could not be saved. Owners were alerted automatically. Please try again in a minute.");
   revalidatePath("/manager/timecards");
   back(returnTo, "ok", "Time card saved.");
+}
+
+/** Admin only: deletes a whole time entry, and its records in the punch journal. */
+export async function deleteTimeEntry(formData: FormData) {
+  const admin = await requireAdmin();
+  const returnTo = String(formData.get("returnTo") ?? "/manager/timecards");
+  const e = await prisma.timeEntry.findUnique({ where: { id: String(formData.get("id") ?? "") }, include: { user: true } });
+  if (!e) return back(returnTo, "error", "That time entry was already deleted.");
+  await prisma.timeEntry.delete({ where: { id: e.id } });
+  let logLines = 0;
+  try {
+    logLines = await purgeEntryFromJournal(e.id);
+    // the only trace kept is who deleted an entry for whom and when (no punch times)
+    await appendJournal({ ts: new Date().toISOString(), opId: randomUUID(), event: "TIME_ENTRY_DELETED", status: "ok", userId: e.userId, data: { by: admin.name, employee: e.user.name } });
+  } catch { /* the entry is deleted either way */ }
+  revalidatePath("/manager/timecards"); revalidatePath("/manager"); revalidatePath("/");
+  back(returnTo, "ok", `Time entry for ${e.user.name} deleted${logLines ? ` (and ${logLines} log record${logLines === 1 ? "" : "s"})` : ""}.`);
 }
 
 export async function markSick(formData: FormData) {
