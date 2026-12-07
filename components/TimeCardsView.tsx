@@ -1,75 +1,82 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { saveTimeEntry } from "@/app/manager/actions";
 
 export type CardEntry = { id: string; inLabel: string; outLabel: string | null; totalLabel: string | null; inLocal: string; outLocal: string; note: string; edited: boolean };
 export type Card = { id: string; name: string; totalLabel: string; ptoLabel: string; sickLabel: string; entries: CardEntry[] };
 
-export default function TimeCardsView({ cards, returnTo }: { cards: Card[]; returnTo: string }) {
+/** What the "Adjust employee clock" window is working on: an existing punch, or a new one for someone. */
+type Adjust = { id: string; userId: string; name: string; inLocal: string; outLocal: string; note: string; isNew: boolean };
+
+export default function TimeCardsView({ cards, everyone, returnTo }: { cards: Card[]; everyone: { id: string; name: string }[]; returnTo: string }) {
   const [q, setQ] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({}); // everyone starts expanded
-  const shown = cards.filter((c) => c.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const [adj, setAdj] = useState<Adjust | null>(null);
+  const [openCount, setOpenCount] = useState(0); // changes each time the window opens, so its fields start fresh
+  const dlg = useRef<HTMLDialogElement>(null);
+  const withEntries = cards.filter((c) => c.entries.length > 0);
+  const shown = withEntries.filter((c) => c.name.toLowerCase().includes(q.trim().toLowerCase()));
+
+  const open = (a: Adjust) => { setAdj(a); setOpenCount((n) => n + 1); dlg.current?.showModal(); };
+  const close = () => dlg.current?.close();
+
   return (
     <>
-      <input className="tc-search" type="search" placeholder="Search by name…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search by name" />
-      {shown.length === 0 && <p className="muted">No employees match.</p>}
+      <div className="tc-bar">
+        <input className="tc-search" type="search" placeholder="Search by name…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search by name" />
+        <button type="button" className="ghost" onClick={() => open({ id: "", userId: "", name: "", inLocal: "", outLocal: "", note: "", isNew: true })}>+ Add time entry</button>
+      </div>
+      {withEntries.length === 0 && <p className="muted">No one clocked in during this date range.</p>}
+      {withEntries.length > 0 && shown.length === 0 && <p className="muted">No employees match.</p>}
       {shown.map((c) => (
         <div className="tc-card" key={c.id}>
           <div className="tc-head"><strong>{c.name}</strong><span className="tc-totals"><span className="tc-total">Total: {c.totalLabel}</span><span>PTO: {c.ptoLabel}</span><span>Sick time: {c.sickLabel}</span></span></div>
-          <button type="button" className="ghost tc-toggle" aria-expanded={!collapsed[c.id]} onClick={() => setCollapsed({ ...collapsed, [c.id]: !collapsed[c.id] })}>
-            {collapsed[c.id] ? `▸ Show entries (${c.entries.length})` : "▾ Collapse entries"}
-          </button>
-          {!collapsed[c.id] && <table className="tc-table">
+          <table className="tc-table">
             <thead><tr><th>Clocked in</th><th>Clocked out</th><th>Total</th><th className="tc-act">Actions</th></tr></thead>
             <tbody>
-              {c.entries.length === 0 && <tr><td colSpan={4} className="muted">No shifts in this range.</td></tr>}
               {c.entries.map((e) => (
-                <FragmentRow key={e.id} e={e} open={editing === e.id} toggle={() => setEditing(editing === e.id ? null : e.id)} returnTo={returnTo} />
+                <tr key={e.id}>
+                  <td>{e.inLabel}</td>
+                  <td>{e.outLabel ?? <em className="muted">still clocked in</em>}</td>
+                  <td>{e.totalLabel ?? "—"}{e.edited ? <span className="muted"> · edited</span> : null}</td>
+                  <td className="tc-act">
+                    <button type="button" className="tc-pencil" aria-label={`Adjust ${c.name}'s clock`} title="Adjust" onClick={() => open({ id: e.id, userId: c.id, name: c.name, inLocal: e.inLocal, outLocal: e.outLocal, note: e.note, isNew: false })}>✎</button>
+                  </td>
+                </tr>
               ))}
             </tbody>
-          </table>}
-          {!collapsed[c.id] && <details className="edit"><summary>Add a missed punch for {c.name}</summary>
-            <form action={saveTimeEntry}>
-              <input type="hidden" name="userId" value={c.id} /><input type="hidden" name="returnTo" value={returnTo} />
-              <div className="grid2">
-                <div><label>Clock in</label><input type="datetime-local" name="clockIn" required /></div>
-                <div><label>Clock out</label><input type="datetime-local" name="clockOut" /></div>
-              </div>
-              <label>Note</label><input name="note" style={{ width: "100%" }} />
-              <p><button>Add</button></p>
-            </form>
-          </details>}
+          </table>
         </div>
       ))}
-    </>
-  );
-}
 
-function FragmentRow({ e, open, toggle, returnTo }: { e: CardEntry; open: boolean; toggle: () => void; returnTo: string }) {
-  return (
-    <>
-      <tr>
-        <td>{e.inLabel}</td>
-        <td>{e.outLabel ?? <em className="muted">still clocked in</em>}</td>
-        <td>{e.totalLabel ?? "—"}</td>
-        <td className="tc-act">
-          <button type="button" className="tc-pencil" onClick={toggle} aria-label="Edit this entry" title={e.edited ? "Edit (already edited)" : "Edit"}>✎</button>
-        </td>
-      </tr>
-      {open && (
-        <tr><td colSpan={4}>
-          <form action={saveTimeEntry} className="tc-edit">
-            <input type="hidden" name="id" value={e.id} /><input type="hidden" name="returnTo" value={returnTo} />
-            <div className="grid2">
-              <div><label>Clock in</label><input type="datetime-local" name="clockIn" defaultValue={e.inLocal} required /></div>
-              <div><label>Clock out (empty if still working)</label><input type="datetime-local" name="clockOut" defaultValue={e.outLocal} /></div>
+      <dialog ref={dlg} className="tc-dialog" onClose={() => setAdj(null)}>
+        {adj && (
+          <form action={saveTimeEntry} key={openCount}>
+            <input type="hidden" name="id" value={adj.id} />
+            <input type="hidden" name="returnTo" value={returnTo} />
+            <div className="tc-dhead">
+              <button type="button" className="tc-x" onClick={close} aria-label="Close">✕</button>
+              <h3>{adj.isNew ? "Add employee clock" : "Adjust employee clock"}</h3>
             </div>
-            <label>Note</label><input name="note" defaultValue={e.note} style={{ width: "100%" }} />
-            <p><button>Save</button> <button type="button" className="ghost" onClick={toggle}>Cancel</button></p>
+            {!adj.isNew && <p className="muted tc-who">{adj.name}</p>}
+            <div className="tc-fields">
+              {adj.isNew && (<>
+                <label>Employee<span className="req">*</span></label>
+                <select name="userId" required defaultValue=""><option value="" disabled>Choose an employee</option>{everyone.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+              </>)}
+              <label>Start date<span className="req">*</span></label>
+              <input type="datetime-local" name="clockIn" defaultValue={adj.inLocal} required />
+              <label>End date<span className="req">*</span></label>
+              <div>
+                <input type="datetime-local" name="clockOut" defaultValue={adj.outLocal} required={adj.isNew || adj.outLocal !== ""} />
+                {!adj.isNew && adj.outLocal === "" && <div className="muted" style={{ fontSize: ".8rem" }}>Leave empty if they are still working.</div>}
+              </div>
+              <label>Comment</label>
+              <textarea name="note" rows={4} defaultValue={adj.isNew ? "" : adj.note} />
+            </div>
+            <div className="tc-dfoot"><button>Adjust</button></div>
           </form>
-        </td></tr>
-      )}
+        )}
+      </dialog>
     </>
   );
 }

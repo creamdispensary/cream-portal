@@ -81,7 +81,7 @@ export default async function Timecards({ searchParams }: { searchParams: { star
           <Link className="btn ghost" href={`/manager/timecards?start=${thisWeek.start}&end=${thisWeek.end}`}>This week</Link>
           <Link className="btn ghost" href={`/manager/timecards?start=${period.start}&end=${period.end}`}>Pay period</Link>
         </form>
-        <TimeCardsView cards={cards} returnTo={returnTo} />
+        <TimeCardsView cards={cards} everyone={users.map((u) => ({ id: u.id, name: u.name }))} returnTo={returnTo} />
       </section>
 
       <section className="card">

@@ -93,7 +93,7 @@ Year-to-date wages are computed from time cards so the wage-base caps kick in. T
 2. Manager > Schedule Upload: upload `tests/fixtures/CREAM_Schedule.pdf`, check the preview, post it, confirm it shows on the calendar.
 3. Clock in/out as an employee; confirm hours show on the dashboard and Manager > Hours & Labor.
 4. Submit a time-off request as an employee; approve it as Admin; confirm the email (Manager > Overview > Recent emails) and the green calendar entry.
-5. Add a missed punch that is 10+ hours old and open; hit `/api/cron/alerts` with the secret; confirm the alert email row.
+5. Use **+ Add time entry** to add a punch that is 10+ hours old and open; hit `/api/cron/alerts` with the secret; confirm the alert email row.
 
 ## Reliability (what protects the data from malfunctions)
 
@@ -150,3 +150,6 @@ When an admin posts a schedule (Manager > Scheduling > Read schedule > Post), an
 
 ## Notes To File (Manager > Notes To File)
 Any manager can write a Note To File: pick the employee (their **position fills in automatically**, and can be edited), then enter Date of incident, Date of note (today by default), Manager / supervisor (your name by default), Description of incident, Action taken (if any), and Notes for future reference. **Create Note To File** makes a PDF and saves it in the employee's Drive folder: `HR & Employee Records/Employees - Active/<Employee>/Note To Files/Note to File - Incident <date> - Written <date time>.pdf` (each note gets its own file name, so none overwrite another; terminated employees' notes go to their folder under Employees - Terminated). The same page lists notes created, with an Open PDF link and a Retry button if Drive was unavailable (failed saves also retry automatically). **Delete** (with a confirmation) removes a note from the list and moves its Drive PDF to Drive's Trash (recoverable there for 30 days). If Drive can't be reached the note is kept so you can retry.
+
+## Time clock (Manager > Time Cards & Sick)
+Laid out like the Dutchie Time clock: one card per employee who clocked in during the date range (search by name at the top), each showing Clocked in, Clocked out, Total and a pencil. The pencil opens the **Adjust employee clock** window (Start date, End date, Comment, **Adjust**). **+ Add time entry** opens the same window with an employee picker for a punch that was missed completely. Leave End date empty only for someone still working.
