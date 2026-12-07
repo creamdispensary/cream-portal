@@ -31,7 +31,8 @@ export async function GET(req: NextRequest) {
   const canEdit = user ? canEditEvents(user) : false;
   const items: CalItem[] = [];
 
-  const evs = await loadEventItems(start, end, canEdit);
+  const staff = mgr ? await prisma.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [];
+  const evs = await loadEventItems(start, end, canEdit, user ? { id: user.id, manager: mgr } : null);
   items.push(...evs.items);
 
   // Posted schedule (signed-in staff only)
@@ -113,5 +114,5 @@ export async function GET(req: NextRequest) {
   // within a day: events, then time off/sick, then who's working, then regular days off
   const order = { event: 0, external: 0, approved: 1, pto: 1, pending: 1, sick: 1, shift: 2, dayoff: 3 } as const;
   items.sort((a, b) => a.date.localeCompare(b.date) || order[a.kind] - order[b.kind]);
-  return NextResponse.json({ items, errors: evs.errors, role: user ? (mgr ? "manager" : "employee") : "public", canEdit });
+  return NextResponse.json({ items, errors: evs.errors, role: user ? (mgr ? "manager" : "employee") : "public", canEdit, staff });
 }

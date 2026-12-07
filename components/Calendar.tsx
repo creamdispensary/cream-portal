@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import EmployeePicker from "./EmployeePicker";
 
-type EvData = { id: string; title: string; date: string; endDate: string; allDay: boolean; start: string; end: string; notes: string };
+type EvData = { id: string; title: string; date: string; endDate: string; allDay: boolean; start: string; end: string; notes: string; visibleTo?: string[] };
 type Item = { id: string; date: string; kind: "external" | "event" | "pending" | "approved" | "pto" | "sick" | "shift" | "dayoff"; title: string; time?: string; detail?: string; ev?: EvData };
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 const chipText = (it: Item) => ((it.kind === "event" || it.kind === "external") && it.time ? `${it.time} ${it.title}` : it.title);
-const blank = (date: string): EvData => ({ id: "", title: "", date, endDate: date, allDay: true, start: "", end: "", notes: "" });
+const blank = (date: string): EvData => ({ id: "", title: "", date, endDate: date, allDay: true, start: "", end: "", notes: "", visibleTo: [] });
 
 export default function Calendar({ today }: { today: string }) {
   const [y, m] = today.split("-").map(Number);
@@ -15,6 +16,7 @@ export default function Calendar({ today }: { today: string }) {
   const [errors, setErrors] = useState<string[]>([]);
   const [role, setRole] = useState("public");
   const [canEdit, setCanEdit] = useState(false);
+  const [staff, setStaff] = useState<{ id: string; name: string }[]>([]);
   const [sel, setSel] = useState<string | null>(today);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
@@ -47,6 +49,7 @@ export default function Calendar({ today }: { today: string }) {
         setErrors(j.errors ?? []);
         setRole(j.role ?? "public");
         setCanEdit(Boolean(j.canEdit));
+        setStaff(j.staff ?? []);
         setLoading(false);
       })
       .catch(() => alive && (setErrors(["Couldn't load the calendar."]), setLoading(false)));
@@ -71,7 +74,7 @@ export default function Calendar({ today }: { today: string }) {
     const r = await fetch(form.id ? `/api/events/${form.id}` : "/api/events", {
       method: form.id ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: form.title, date: form.date, endDate: form.endDate, allDay: form.allDay, start: form.start, end: form.end, notes: form.notes }),
+      body: JSON.stringify({ title: form.title, date: form.date, endDate: form.endDate, allDay: form.allDay, start: form.start, end: form.end, notes: form.notes, ...(role === "manager" ? { visibleTo: form.visibleTo ?? [] } : {}) }),
     });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
@@ -101,14 +104,14 @@ export default function Calendar({ today }: { today: string }) {
       </div>
       {errors.map((e) => <div key={e} className="msg warn">{e}</div>)}
       <div className="legend">
-        <span><i style={{ background: "#f2c230", border: "1px solid #8a6200" }} />★ Events</span>
-        <span><i style={{ background: "#6d5a1e" }} />Outlook events</span>
+        <span><i style={{ background: "#6b2fa0", border: "1px solid #4b2468" }} />★ Events</span>
+        <span><i style={{ background: "#9366bd" }} />Outlook events</span>
         <span><i style={{ background: "#1a1a1a" }} />Requested time off (approved)</span>
-        {role !== "public" && <span><i style={{ background: "#002060" }} />PTO applied (you and managers)</span>}
-        {role !== "public" && <span><i style={{ background: "#d98e04" }} />Time off (pending)</span>}
+        {role !== "public" && <span><i style={{ background: "#002060" }} />PTO</span>}
+        {role !== "public" && <span><i style={{ background: "#f07f1a" }} />Time off (pending)</span>}
         {role === "manager" && <span><i style={{ background: "#1f8a3b" }} />Sick (paid)</span>}
         {role !== "public" && <span><i style={{ background: "#2f6fb3" }} />Working</span>}
-        {role !== "public" && <span><i style={{ background: "#ece9f7", border: "1px dashed #8d83c9" }} />Regular day off</span>}
+        {role !== "public" && <span><i style={{ background: "#d9d9d9", border: "1px dashed #9a9a9a" }} />Regular day off</span>}
       </div>
       <div className="cal" role="grid">
         {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => <div key={d} className="dow">{d}</div>)}
@@ -167,6 +170,10 @@ export default function Calendar({ today }: { today: string }) {
           )}
           <label htmlFor="evo">Notes (optional)</label>
           <textarea id="evo" maxLength={500} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+          {role === "manager" && (<>
+            <label>Show this event to</label>
+            <EmployeePicker staff={staff} value={form.visibleTo ?? []} onChange={(visibleTo) => setForm({ ...form, visibleTo })} />
+          </>)}
           <div className="row" style={{ marginTop: ".8rem" }}>
             <button disabled={busy}>{busy ? "Saving…" : "Save event"}</button>
             <button type="button" className="ghost" onClick={() => evDlg.current?.close()}>Cancel</button>

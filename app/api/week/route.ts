@@ -20,7 +20,8 @@ export async function GET(req: NextRequest) {
   const mgr = user ? isManager(user) : false;
   const canEdit = user ? canEditEvents(user) : false;
 
-  const evs = await loadEventItems(weekStart, weekEnd, canEdit);
+  const staff = mgr ? await prisma.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [];
+  const evs = await loadEventItems(weekStart, weekEnd, canEdit, user ? { id: user.id, manager: mgr } : null);
   const events = evs.items.sort((a, b) => a.date.localeCompare(b.date));
 
   let draftCount = 0;
@@ -77,6 +78,7 @@ export async function GET(req: NextRequest) {
     errors: evs.errors,
     role: user ? (mgr ? "manager" : "employee") : "public",
     canEdit,
+    staff,
     draftCount,
     viewerId: user?.id,
   });

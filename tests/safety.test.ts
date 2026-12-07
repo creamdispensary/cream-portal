@@ -58,3 +58,27 @@ describe("deleting a time entry from the journal", () => {
   });
   it("does nothing for an entry that is not there", () => expect(withoutEntry(lines, "zzz")).toEqual({ keep: lines, removed: 0 }));
 });
+
+import { canSeeEvent, parseEventInput, splitVisible } from "@/lib/events";
+describe("events limited to certain employees", () => {
+  const mgr = { id: "m", manager: true }, kareem = { id: "k", manager: false }, john = { id: "j", manager: false };
+  it("everyone sees an event with no limit, even signed-out visitors", () => {
+    expect(canSeeEvent("", null)).toBe(true);
+    expect(canSeeEvent(undefined, john)).toBe(true);
+  });
+  it("a limited event is for managers and the chosen employees only", () => {
+    expect(canSeeEvent("k,x", mgr)).toBe(true);
+    expect(canSeeEvent("k,x", kareem)).toBe(true);
+    expect(canSeeEvent("k,x", john)).toBe(false);
+    expect(canSeeEvent("k,x", null)).toBe(false);
+  });
+  it("parses the list from the form, de-duplicated", () => {
+    const p = parseEventInput({ title: "Training", date: "2026-12-10", allDay: true, visibleTo: ["k", "j", "k"] });
+    expect(p.ok && p.data.visibleTo).toBe("k,j");
+    expect(splitVisible("k,j")).toEqual(["k", "j"]);
+    const none = parseEventInput({ title: "Training", date: "2026-12-10", allDay: true });
+    expect(none.ok && none.data.visibleTo).toBeUndefined();
+    const clear = parseEventInput({ title: "Training", date: "2026-12-10", allDay: true, visibleTo: [] });
+    expect(clear.ok && clear.data.visibleTo).toBe("");
+  });
+});

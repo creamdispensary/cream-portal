@@ -5,7 +5,7 @@ import EventDialog, { blankEvent, type EvData } from "./EventDialog";
 import type { Cell, WeekDay, WeekPerson } from "@/lib/week";
 
 type EventItem = { id: string; date: string; kind: "event" | "external"; title: string; time?: string; detail?: string; ev?: EvData };
-type Data = { weekStart: string; weekEnd: string; people: WeekPerson[]; days: WeekDay[]; events: EventItem[]; errors: string[]; role: string; canEdit: boolean; draftCount?: number; viewerId?: string };
+type Data = { weekStart: string; weekEnd: string; people: WeekPerson[]; days: WeekDay[]; events: EventItem[]; errors: string[]; role: string; canEdit: boolean; staff?: { id: string; name: string }[]; draftCount?: number; viewerId?: string };
 
 /**
  * view  = the dashboard calendar (read only, events can be added)
@@ -221,13 +221,13 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
           <div className="legend">
             {role !== "public" && <span><i style={{ background: "#dbe9f7", border: "1px solid #9bbbe0" }} />Working</span>}
             {role !== "public" && <span><i style={{ background: "#1a1a1a" }} />Requested time off</span>}
-            {role !== "public" && <span><i style={{ background: "#002060" }} />PTO applied (you and managers)</span>}
-            {role !== "public" && <span><i style={{ background: "#fde9b8", border: "1px solid #d98e04" }} />Pending request</span>}
+            {role !== "public" && <span><i style={{ background: "#002060" }} />PTO</span>}
+            {role !== "public" && <span><i style={{ background: "#f9a24b", border: "1px solid #e06f00" }} />Pending request</span>}
             {role === "manager" && <span><i style={{ background: "#1f8a3b" }} />Sick (paid)</span>}
             {role === "manager" && <span><i style={{ background: "#6d1510" }} />No show</span>}
             {role !== "public" && <span><i style={{ background: "#d9d9d9" }} />Regular day off</span>}
-            {showEvents && <span><i style={{ background: "#f6e7b4", border: "1px solid #c99a1c" }} />★ Event</span>}
-            {showEvents && <span><i style={{ background: "#e9dfc3", border: "1px solid #6d5a1e" }} />Outlook event</span>}
+            {showEvents && <span><i style={{ background: "#dcc6ee", border: "1px solid #6b2fa0" }} />★ Event</span>}
+            {showEvents && <span><i style={{ background: "#efe4f8", border: "1px solid #9366bd" }} />Outlook event</span>}
           </div>
           {role === "public" && <p className="muted">Sign in to see the staff schedule. Events are shown to everyone.</p>}
           {role !== "public" && data && people.length === 0 && !data.days.some((d) => d.posted) && <p className="muted">No schedule has been posted for this week yet.</p>}
@@ -378,7 +378,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
           )}
         </div>
       )}
-      {showEvents && <EventDialog value={dlg} onClose={() => setDlg(null)} onSaved={() => setReload((n) => n + 1)} />}
+      {showEvents && <EventDialog value={dlg} onClose={() => setDlg(null)} onSaved={() => setReload((n) => n + 1)} staff={role === "manager" ? data?.staff : undefined} />}
     </div>
   );
 }

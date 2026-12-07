@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import EmployeePicker from "./EmployeePicker";
 
-export type EvData = { id: string; title: string; date: string; endDate: string; allDay: boolean; start: string; end: string; notes: string };
-export const blankEvent = (date: string): EvData => ({ id: "", title: "", date, endDate: date, allDay: true, start: "", end: "", notes: "" });
+export type EvData = { id: string; title: string; date: string; endDate: string; allDay: boolean; start: string; end: string; notes: string; visibleTo?: string[] };
+export const blankEvent = (date: string): EvData => ({ id: "", title: "", date, endDate: date, allDay: true, start: "", end: "", notes: "", visibleTo: [] });
 
 /** Add / edit / delete an event. Open it by passing a value; it closes itself on save, delete or cancel. */
-export default function EventDialog({ value, onClose, onSaved }: { value: EvData | null; onClose: () => void; onSaved: () => void }) {
+export default function EventDialog({ value, onClose, onSaved, staff }: { value: EvData | null; onClose: () => void; onSaved: () => void; staff?: { id: string; name: string }[] }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [form, setForm] = useState<EvData>(blankEvent(""));
   const [err, setErr] = useState("");
@@ -27,7 +28,7 @@ export default function EventDialog({ value, onClose, onSaved }: { value: EvData
     const r = await fetch(form.id ? `/api/events/${form.id}` : "/api/events", {
       method: form.id ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: form.title, date: form.date, endDate: form.endDate, allDay: form.allDay, start: form.start, end: form.end, notes: form.notes }),
+      body: JSON.stringify({ title: form.title, date: form.date, endDate: form.endDate, allDay: form.allDay, start: form.start, end: form.end, notes: form.notes, ...(staff ? { visibleTo: form.visibleTo ?? [] } : {}) }),
     });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
@@ -65,6 +66,10 @@ export default function EventDialog({ value, onClose, onSaved }: { value: EvData
         )}
         <label htmlFor="evo">Notes (optional)</label>
         <textarea id="evo" maxLength={500} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+        {staff && (<>
+          <label>Show this event to</label>
+          <EmployeePicker staff={staff} value={form.visibleTo ?? []} onChange={(visibleTo) => setForm({ ...form, visibleTo })} />
+        </>)}
         <div className="row" style={{ marginTop: ".8rem" }}>
           <button disabled={busy}>{busy ? "Saving…" : "Save event"}</button>
           <button type="button" className="ghost" onClick={onClose}>Cancel</button>

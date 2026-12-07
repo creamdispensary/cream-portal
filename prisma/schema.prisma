@@ -159,6 +159,7 @@ model CalendarEvent {
   startMin    Int?
   endMin      Int?
   notes       String   @default("")
+  visibleTo   String   @default("") // comma-separated user ids; empty = everyone sees it, otherwise only managers and these people
   createdById String
   createdAt   DateTime @default(now())
 

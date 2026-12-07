@@ -14,10 +14,11 @@ const schema = z.object({
   start: z.string().optional(),
   end: z.string().optional(),
   notes: z.string().trim().max(500).default(""),
+  visibleTo: z.array(z.string().min(1).max(60)).max(200).optional(),
 });
 
 export function parseEventInput(body: unknown):
-  | { ok: true; data: { title: string; date: string; endDate: string; allDay: boolean; startMin: number | null; endMin: number | null; notes: string } }
+  | { ok: true; data: { title: string; date: string; endDate: string; allDay: boolean; startMin: number | null; endMin: number | null; notes: string; visibleTo?: string } }
   | { ok: false; error: string } {
   const p = schema.safeParse(body);
   if (!p.success) return { ok: false, error: p.error.issues[0]?.message ?? "Check the event." };
@@ -28,5 +29,15 @@ export function parseEventInput(body: unknown):
   const e = hm(d.end);
   const timed = !d.allDay && s !== null;
   if (!d.allDay && s === null) return { ok: false, error: "Enter a start time or tick All day." };
-  return { ok: true, data: { title: d.title, date: d.date, endDate, allDay: !timed, startMin: timed ? s : null, endMin: timed ? e : null, notes: d.notes } };
+  return { ok: true, data: { title: d.title, date: d.date, endDate, allDay: !timed, startMin: timed ? s : null, endMin: timed ? e : null, notes: d.notes, ...(d.visibleTo ? { visibleTo: [...new Set(d.visibleTo)].join(",") } : {}) } };
+}
+
+/** Stored list of people an event is limited to ("" = everyone). */
+export const splitVisible = (v: string | null | undefined): string[] => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+
+/** May this viewer see the event? Managers always can; a limited event is otherwise only for the people picked. */
+export function canSeeEvent(visibleTo: string | null | undefined, viewer: { id: string; manager: boolean } | null): boolean {
+  const ids = splitVisible(visibleTo);
+  if (ids.length === 0) return true;
+  return Boolean(viewer && (viewer.manager || ids.includes(viewer.id)));
 }
