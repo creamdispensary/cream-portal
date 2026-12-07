@@ -161,6 +161,15 @@ model EmailLog {
   createdAt DateTime @default(now())
 }
 
+/// A store computer or tablet an admin has allowed to clock in (identified by a secret cookie on that device).
+model ClockDevice {
+  id        String   @id @default(cuid())
+  name      String
+  tokenHash String   @unique
+  createdBy String
+  createdAt DateTime @default(now())
+}
+
 model Setting {
   key   String @id
   value String

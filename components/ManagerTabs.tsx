@@ -13,6 +13,7 @@ const tabs: readonly (readonly [string, string, IconName])[] = [
   ["/manager/notes", "Notes To File", "pencil"],
   ["/manager/employees", "Employees", "users"],
   ["/manager/settings", "Payroll Settings", "card"],
+  ["/manager/clock-location", "Clock-in Location", "shield"],
   ["/manager/health", "System Health", "pulse"],
 ];
 
@@ -20,7 +21,7 @@ export default function ManagerTabs({ admin }: { admin: boolean }) {
   const p = usePathname();
   return (
     <nav className="tabs">
-      {tabs.filter(([h]) => admin || (h !== "/manager/settings" && h !== "/manager/hours" && h !== "/manager/health")).map(([h, l, ic]) => (
+      {tabs.filter(([h]) => admin || (h !== "/manager/settings" && h !== "/manager/hours" && h !== "/manager/health" && h !== "/manager/clock-location")).map(([h, l, ic]) => (
         <Link key={h} href={h} className={p === h ? "on" : ""}><Icon name={ic} size={17} />{l}</Link>
       ))}
     </nav>

@@ -6,6 +6,8 @@ import { z } from "zod";
 import { isAdmin, requireAdmin, requireManager } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { clearAvatar } from "@/lib/avatars";
+import { DEVICE_COOKIE, gateSettings, newDevice, requestContext, setGateOn, setStoreIps } from "@/lib/clockGate";
+import { cookies } from "next/headers";
 import { notify } from "@/lib/notify";
 import { randomUUID } from "crypto";
 import { appendJournal, purgeEntryFromJournal } from "@/lib/journal";
@@ -490,4 +492,59 @@ export async function retryManualNote(formData: FormData) {
   const r = await saveManualNoteToDrive(String(formData.get("id") ?? ""));
   revalidatePath("/manager/notes");
   back("/manager/notes", r.ok ? "ok" : "error", r.message);
+}
+
+/* ---------- clock-in location (Admin only) ---------- */
+const LOC = "/manager/clock-location";
+
+/** Use the connection this admin is on right now as the store's, and (optionally) switch the rule on. */
+export async function addStoreConnection(formData: FormData) {
+  await requireAdmin();
+  const { ip } = await requestContext();
+  if (!ip) return back(LOC, "error", "Could not read this connection's address. Try again from the store computer.");
+  const s = await gateSettings();
+  await setStoreIps([...new Set([...s.storeIps, ip])]);
+  if (formData.get("turnOn") === "1") await setGateOn(true);
+  revalidatePath(LOC); revalidatePath("/");
+  back(LOC, "ok", `Added this connection (${ip.replace(/^v6:/, "")}) as a store connection.${formData.get("turnOn") === "1" ? " Clocking in and out is now limited to the store." : ""}`);
+}
+
+export async function removeStoreConnection(formData: FormData) {
+  await requireAdmin();
+  const ip = String(formData.get("ip") ?? "");
+  const s = await gateSettings();
+  await setStoreIps(s.storeIps.filter((x) => x !== ip));
+  revalidatePath(LOC);
+  back(LOC, "ok", "Removed that store connection.");
+}
+
+/** The master switch. Off = anyone can clock in from anywhere (the way back if something is wrong). */
+export async function setClockGate(formData: FormData) {
+  await requireAdmin();
+  const on = String(formData.get("on")) === "1";
+  if (on) {
+    const s = await gateSettings();
+    const devices = await prisma.clockDevice.count();
+    if (s.storeIps.length === 0 && devices === 0) return back(LOC, "error", "Add a store connection or authorize a store device first, otherwise nobody could clock in.");
+  }
+  await setGateOn(on);
+  revalidatePath(LOC); revalidatePath("/");
+  back(LOC, "ok", on ? "Clocking in and out is now limited to the store." : "Clock-in limit switched OFF. Staff can clock in and out from anywhere again.");
+}
+
+export async function authorizeDevice(formData: FormData) {
+  const admin = await requireAdmin();
+  const name = String(formData.get("name") ?? "").trim().slice(0, 60);
+  if (!name) return back(LOC, "error", "Give this device a name, such as \"Front counter computer\".");
+  const token = await newDevice(name, admin.name);
+  cookies().set(DEVICE_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 730 });
+  revalidatePath(LOC);
+  back(LOC, "ok", `This device (${name}) can now clock in and out.`);
+}
+
+export async function revokeDevice(formData: FormData) {
+  await requireAdmin();
+  await prisma.clockDevice.deleteMany({ where: { id: String(formData.get("id") ?? "") } });
+  revalidatePath(LOC);
+  back(LOC, "ok", "That device can no longer clock in or out by itself.");
 }

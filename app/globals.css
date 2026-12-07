@@ -369,3 +369,4 @@ details.edit{background:#f7fbfd}
 .av-pick{display:flex;flex-direction:column;align-items:center;gap:.25rem;background:none;border:2px solid transparent;border-radius:14px;padding:.4rem;cursor:pointer;color:inherit;font-size:.72rem;line-height:1.15;box-shadow:none;min-height:0}
 .av-pick img{width:72px;height:72px;border-radius:50%;object-fit:cover;border:2px solid var(--line)}
 .av-pick:hover,.av-pick:focus-visible{border-color:var(--cyan);background:#f3f8fb}
+.clock-blocked{display:flex;flex-direction:column;align-items:flex-end;text-align:right}.clock-blocked button:disabled{opacity:.45;cursor:not-allowed}

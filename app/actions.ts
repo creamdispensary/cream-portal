@@ -9,6 +9,7 @@ import { checkLongShifts } from "@/lib/alerts";
 import { createSession, destroySession, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { clearAvatar, pickPreset } from "@/lib/avatars";
+import { checkClockIn } from "@/lib/clockGate";
 import { esc } from "@/lib/mailer";
 import { mailRequesterAndManagers } from "@/lib/timeOffMail";
 import { guarded } from "@/lib/safeWrite";
@@ -48,6 +49,8 @@ const punchFailed = (what: string, at: Date) =>
 
 export async function clockIn() {
   const u = await requireUser();
+  const gate = await checkClockIn();
+  if (!gate.allowed) redirect(`/?error=${encodeURIComponent(gate.message)}`);
   const now = new Date();
   const r = await guarded(
     { event: "CLOCK_IN", userId: u.id, at: now, data: { name: u.name } },
@@ -61,6 +64,8 @@ export async function clockIn() {
 
 export async function clockOut() {
   const u = await requireUser();
+  const gate = await checkClockIn();
+  if (!gate.allowed) redirect(`/?error=${encodeURIComponent(gate.message)}`);
   const now = new Date();
   const r = await guarded(
     { event: "CLOCK_OUT", userId: u.id, at: now, data: { name: u.name } },

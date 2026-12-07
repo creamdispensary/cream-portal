@@ -8,6 +8,7 @@ import ConfirmButton from "@/components/ConfirmButton";
 import TimeOffForm from "@/components/TimeOffForm";
 import { getCurrentUser, isManager } from "@/lib/auth";
 import { avatarSrc } from "@/lib/avatarList";
+import { checkClockIn } from "@/lib/clockGate";
 import { prisma } from "@/lib/db";
 import { describeShifts } from "@/lib/shifts";
 import { entryMinutes } from "@/lib/payroll";
@@ -53,7 +54,7 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
 
     clock = (
       <>
-        <ClockPanel sinceISO={open?.clockIn.toISOString() ?? null} sinceLabel={open ? fmtDateTime(open.clockIn) : null} />
+        <ClockPanel sinceISO={open?.clockIn.toISOString() ?? null} sinceLabel={open ? fmtDateTime(open.clockIn) : null} blocked={(await checkClockIn()).message} />
         <h3 style={{ marginTop: "1.4rem" }}><Icon name="chart" size={20} />My hours: pay period {fmtDateLong(period.start)} to {fmtDateLong(period.end)}</h3>
         <p className="row" style={{ gap: ".6rem" }}>
           <Link className="btn ghost" href={`/?pp=${offset - 1}`}><Icon name="left" size={18} />Earlier</Link>
