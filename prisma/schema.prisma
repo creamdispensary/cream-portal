@@ -29,7 +29,7 @@ model User {
   addrState    String   @default("")
   addrZip      String   @default("")
   passwordHash String
-  avatarPreset String?  @unique // slug of a built-in avatar; unique so each picture belongs to one person at a time
+  avatarPreset String?  // slug of a built-in avatar (one person per picture is guaranteed by AvatarClaim)
   avatarUpload Boolean  @default(false) // has uploaded their own picture (kept in UserAvatar)
   avatarVer    Int      @default(0) // changes with every new upload so browsers refetch
   createdAt    DateTime @default(now())
@@ -41,6 +41,12 @@ model User {
   breakChecks BreakCheck[]
   swapsRequested ShiftSwap[] @relation("SwapRequester")
   swapsReceived  ShiftSwap[] @relation("SwapPartner")
+}
+
+/// One row per built-in avatar in use. The slug is the primary key, so the database itself stops two people holding the same picture.
+model AvatarClaim {
+  slug   String @id
+  userId String @unique
 }
 
 /// A person's own uploaded avatar (already cropped square and shrunk by the browser).

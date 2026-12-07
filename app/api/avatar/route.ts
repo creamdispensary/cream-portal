@@ -17,6 +17,7 @@ export async function POST(req: NextRequest) {
   if (!isJpeg(bytes)) return NextResponse.json({ error: "Use a JPG, PNG or WebP picture." }, { status: 400 });
   const data = Buffer.from(bytes);
   await prisma.userAvatar.upsert({ where: { userId: u.id }, create: { userId: u.id, data }, update: { data } });
+  await prisma.avatarClaim.deleteMany({ where: { userId: u.id } }); // an uploaded picture frees the built-in one
   await prisma.user.update({ where: { id: u.id }, data: { avatarUpload: true, avatarPreset: null, avatarVer: { increment: 1 } } });
   return NextResponse.json({ ok: true });
 }
