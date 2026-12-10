@@ -23,6 +23,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <nav>
             <Link href="/"><Icon name="home" size={18} />Home</Link>
             {user && isManager(user) && <Link href="/manager"><Icon name="grid" size={18} />Manager</Link>}
+            {user && isManager(user) && <Link href="/tasks"><Icon name="list" size={18} />Tasks</Link>}
           </nav>
           <div className="who">
             {user ? (

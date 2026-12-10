@@ -320,3 +320,51 @@ model NoteToFile {
   @@index([createdAt])
   @@index([userId])
 }
+
+/// A banner message a manager posts for the top of employees' dashboards. It stays until a manager takes it down.
+model Message {
+  id          String        @id @default(cuid())
+  body        String
+  audience    String        @default("") // comma-separated user ids; empty = everyone
+  authorId    String
+  authorName  String
+  createdAt   DateTime      @default(now())
+  takenDownAt DateTime?
+  takenDownBy String?
+  acks        MessageAck[]
+
+  @@index([takenDownAt, createdAt])
+}
+
+/// Someone pressed "Got it" on a message, so it stops showing for them.
+model MessageAck {
+  messageId String
+  userId    String
+  at        DateTime @default(now())
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+}
+
+/// A manager's to-do item. Kept in step with the assignee's Outlook (Microsoft To Do + calendar) when Microsoft Graph is set up.
+model Task {
+  id             String    @id @default(cuid())
+  title          String
+  notes          String    @default("")
+  dueDate        String? // YYYY-MM-DD
+  dueTime        String? // HH:MM (24h), optional
+  assigneeId     String
+  createdById    String
+  done           Boolean   @default(false)
+  doneAt         DateTime?
+  showOnCalendar Boolean   @default(true)
+  outlookTaskId  String?
+  outlookEventId String?
+  outlookMailbox String? // mailbox the Outlook copies live in
+  syncError      String    @default("")
+  syncedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([assigneeId, done, dueDate])
+}

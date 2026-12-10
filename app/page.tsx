@@ -19,6 +19,8 @@ import { checkOverstays } from "@/lib/shiftAlerts";
 import Icon from "@/components/Icon";
 import SwapsCard from "@/components/SwapsCard";
 import SwapQueue from "@/components/SwapQueue";
+import MessageBanner from "@/components/MessageBanner";
+import { bannerFor } from "@/lib/messages";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +35,7 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
   const now = new Date();
   if (user) { await checkLongShifts(now); await checkOverstays(now).catch(() => {}); } // cheap safety net in addition to the monitor and cron route
 
+  const banner = user ? await bannerFor(user.id) : [];
   const notices = user ? await prisma.notification.findMany({ where: { userId: user.id, seenAt: null }, orderBy: { createdAt: "asc" } }) : [];
   let clock: React.ReactNode = (
     <p>Staff: <Link href="/login">sign in</Link> to clock in or out, see your hours, and request time off.</p>
@@ -114,6 +117,7 @@ export default async function Home({ searchParams }: { searchParams: { pp?: stri
 
   return (
     <>
+      {user && <MessageBanner messages={banner.map((m) => ({ id: m.id, body: m.body, author: m.author, when: fmtDateTime(m.createdAt) }))} />}
       {user && (
         <div className="hello">
           {avatarSrc(user) ? <img className="hello-avatar" src={avatarSrc(user)!} alt="" /> : <span className="badge-star" aria-hidden><Icon name="star" size={34} /></span>}

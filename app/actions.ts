@@ -170,6 +170,14 @@ export async function dismissNotices(ids: string[]) {
   await prisma.notification.updateMany({ where: { id: { in: ids }, userId: u.id, seenAt: null }, data: { seenAt: new Date() } });
 }
 
+/** "Got it" on a banner message: it stops showing for this person only. */
+export async function ackMessage(id: string) {
+  const u = await requireUser();
+  const m = await prisma.message.findUnique({ where: { id }, select: { id: true } });
+  if (!m) return;
+  await prisma.messageAck.upsert({ where: { messageId_userId: { messageId: id, userId: u.id } }, create: { messageId: id, userId: u.id }, update: {} });
+}
+
 export async function changePassword(formData: FormData) {
   const u = await requireUser();
   const cur = String(formData.get("current") ?? "");
