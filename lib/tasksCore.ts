@@ -30,6 +30,25 @@ export function parseTaskInput(raw: Record<string, unknown>, managerIds: Set<str
   return { ok: true, value: { title, notes, dueDate: d || null, dueTime: t || null, assigneeId, showOnCalendar: show === true || show === "on" || show === "1" || show === "true" } };
 }
 
+/** Everyone ticked in the "Assign to" boxes: at least one, all active managers, no repeats. */
+export function parseAssigneeIds(raw: unknown[], managerIds: Set<string>): { ok: true; ids: string[] } | { ok: false; error: string } {
+  const ids = [...new Set(raw.map((x) => String(x ?? "").trim()).filter(Boolean))];
+  if (ids.length === 0) return { ok: false, error: "Tick at least one person to assign this task to." };
+  if (ids.some((i) => !managerIds.has(i))) return { ok: false, error: "Tasks can only be assigned to an active manager." };
+  return { ok: true, ids };
+}
+
+/**
+ * Each person gets their own copy of a task (so each can finish theirs and it lands in their own Outlook).
+ * New task: one copy per person. Editing: the task being edited stays with its person if they are still ticked,
+ * otherwise it moves to the first person ticked; every other person ticked gets a new copy.
+ */
+export function planAssignees(ids: string[], originalAssigneeId: string | null): { updateTo: string | null; createFor: string[] } {
+  if (originalAssigneeId === null) return { updateTo: null, createFor: ids };
+  if (ids.includes(originalAssigneeId)) return { updateTo: originalAssigneeId, createFor: ids.filter((i) => i !== originalAssigneeId) };
+  return { updateTo: ids[0], createFor: ids.slice(1) };
+}
+
 /** The creator, the person it is assigned to, and the admin may change or delete a task. */
 export const canEditTask = (t: Pick<TaskLite, "createdById" | "assigneeId">, me: { id: string; admin: boolean }) =>
   me.admin || t.createdById === me.id || t.assigneeId === me.id;

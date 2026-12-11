@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { isAdmin, isManager, requireManager } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { notify } from "@/lib/notify";
-import { canEditTask, dueLabel, parseTaskInput } from "@/lib/tasksCore";
+import { canEditTask, dueLabel, parseAssigneeIds, parseTaskInput, planAssignees } from "@/lib/tasksCore";
 import { pullCompletions, removeFromOutlook, syncTask } from "@/lib/tasksOutlook";
 import { todayNY } from "@/lib/time";
 
@@ -15,29 +15,38 @@ async function managerIds(): Promise<Set<string>> {
   return new Set(m.map((u: { id: string }) => u.id));
 }
 
-/** Create (no id) or change (id) a task. */
+/** Create (no id) or change (id) a task. Ticking several people gives each of them their own copy. */
 export async function saveTask(formData: FormData): Promise<TaskResult> {
   const me = await requireManager();
   const id = String(formData.get("id") ?? "");
-  const p = parseTaskInput(Object.fromEntries(formData), await managerIds());
+  const mgrs = await managerIds();
+  const who = parseAssigneeIds(formData.getAll("assigneeIds"), mgrs);
+  if (!who.ok) return who;
+  const p = parseTaskInput({ ...Object.fromEntries(formData), assigneeId: who.ids[0] }, mgrs);
   if (!p.ok) return p;
   const v = p.value;
-  let taskId = id;
-  let assigneeChanged = true;
+  const touched: string[] = [];
+  const tell = (assigneeId: string) =>
+    assigneeId !== me.id ? notify(assigneeId, `New task from ${me.name}`, `${v.title} (${dueLabel(v, todayNY())})`).catch(() => {}) : Promise.resolve();
+
+  let old = null as Awaited<ReturnType<typeof prisma.task.findUnique>>;
   if (id) {
-    const old = await prisma.task.findUnique({ where: { id } });
+    old = await prisma.task.findUnique({ where: { id } });
     if (!old) return { ok: false, error: "That task no longer exists." };
     if (!canEditTask(old, { id: me.id, admin: isAdmin(me) })) return { ok: false, error: "Only the person who made the task, the person it is assigned to, or an Admin can change it." };
-    assigneeChanged = old.assigneeId !== v.assigneeId;
-    await prisma.task.update({ where: { id }, data: v });
-  } else {
-    const t = await prisma.task.create({ data: { ...v, createdById: me.id } });
-    taskId = t.id;
   }
-  if (assigneeChanged && v.assigneeId !== me.id) {
-    await notify(v.assigneeId, `New task from ${me.name}`, `${v.title} (${dueLabel(v, todayNY())})`).catch(() => {});
+  const plan = planAssignees(who.ids, old ? old.assigneeId : null);
+  if (old && plan.updateTo) {
+    await prisma.task.update({ where: { id: old.id }, data: { ...v, assigneeId: plan.updateTo } });
+    touched.push(old.id);
+    if (old.assigneeId !== plan.updateTo) await tell(plan.updateTo);
   }
-  await syncTask(taskId);
+  for (const assigneeId of plan.createFor) {
+    const t = await prisma.task.create({ data: { ...v, assigneeId, createdById: me.id } });
+    touched.push(t.id);
+    await tell(assigneeId);
+  }
+  for (const t of touched) await syncTask(t);
   revalidatePath("/tasks");
   return { ok: true };
 }

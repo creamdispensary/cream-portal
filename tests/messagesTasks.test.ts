@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { audienceLabel, isForUser, MAX_MESSAGE, recipientIds, splitAudience, validateMessage } from "@/lib/messagesCore";
-import { canEditTask, dueLabel, filterTasks, graphEventBody, graphTaskBody, groupTasks, initials, parseTaskInput, weekDays, type TaskLite } from "@/lib/tasksCore";
+import { canEditTask, dueLabel, filterTasks, graphEventBody, graphTaskBody, groupTasks, initials, parseAssigneeIds, parseTaskInput, planAssignees, weekDays, type TaskLite } from "@/lib/tasksCore";
 
 describe("banner messages", () => {
   const known = new Set(["a", "b", "c"]);
@@ -85,5 +85,25 @@ describe("tasks", () => {
     expect(graphEventBody({ ...t, showOnCalendar: false })).toBeNull();
     expect(graphEventBody({ ...t, done: true })).toBeNull();
     expect(graphEventBody({ ...t, dueDate: null, dueTime: null })).toBeNull();
+  });
+});
+
+describe("assigning a task to several managers", () => {
+  const mgrs = new Set(["a", "b", "c"]);
+  it("needs at least one valid manager and ignores repeats", () => {
+    expect(parseAssigneeIds([], mgrs).ok).toBe(false);
+    expect(parseAssigneeIds(["", "  "], mgrs).ok).toBe(false);
+    expect(parseAssigneeIds(["a", "zzz"], mgrs).ok).toBe(false);
+    expect(parseAssigneeIds(["a", "b", "a"], mgrs)).toEqual({ ok: true, ids: ["a", "b"] });
+  });
+  it("a new task makes one copy per person", () => {
+    expect(planAssignees(["a", "b"], null)).toEqual({ updateTo: null, createFor: ["a", "b"] });
+  });
+  it("editing keeps the task with its person and copies it for the others", () => {
+    expect(planAssignees(["b", "a", "c"], "a")).toEqual({ updateTo: "a", createFor: ["b", "c"] });
+    expect(planAssignees(["a"], "a")).toEqual({ updateTo: "a", createFor: [] });
+  });
+  it("editing moves the task to the first person when its old person is unticked", () => {
+    expect(planAssignees(["b", "c"], "a")).toEqual({ updateTo: "b", createFor: ["c"] });
   });
 });

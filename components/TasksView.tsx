@@ -2,6 +2,7 @@
 import { useRef, useState, useTransition } from "react";
 import { deleteTask, saveTask, setTaskDone } from "@/app/tasks/actions";
 import Icon from "./Icon";
+import AssigneePick from "./AssigneePick";
 import { addDays, mondayOf } from "@/lib/time";
 import { dueLabel, filterTasks, groupTasks, initials, monthDay, weekdayShort, weekDays, type TaskView } from "@/lib/tasksCore";
 
@@ -20,12 +21,14 @@ export default function TasksView({ tasks, managers, meId, today, outlookOn }: {
   const [err, setErr] = useState("");
   const [busy, startBusy] = useTransition();
   const dlg = useRef<HTMLDialogElement>(null);
+  const [addIds, setAddIds] = useState<string[]>([meId]);
+  const [editIds, setEditIds] = useState<string[]>([]);
 
   const shown = filterTasks(tasks, view, meId);
   const g = groupTasks(shown, today);
   const counts = { mine: filterTasks(tasks, "mine", meId).filter((t) => !t.done).length, assigned: filterTasks(tasks, "assigned", meId).filter((t) => !t.done).length, all: tasks.filter((t) => !t.done).length };
 
-  const open = (t: TaskRow) => { setErr(""); setOpenTask(t); setOpenKey((k) => k + 1); dlg.current?.showModal(); };
+  const open = (t: TaskRow) => { setErr(""); setEditIds([t.assigneeId]); setOpenTask(t); setOpenKey((k) => k + 1); dlg.current?.showModal(); };
   const close = () => dlg.current?.close();
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) =>
     startBusy(async () => { const r = await fn(); if (r.ok) { setErr(""); after?.(); } else setErr(r.error ?? "Something went wrong."); });
@@ -34,7 +37,7 @@ export default function TasksView({ tasks, managers, meId, today, outlookOn }: {
     e.preventDefault();
     const form = e.currentTarget;
     const fd = new FormData(form);
-    run(() => saveTask(fd), () => form.reset());
+    run(() => saveTask(fd), () => { form.reset(); setAddIds([meId]); });
   };
   const submitDialog = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -102,14 +105,23 @@ export default function TasksView({ tasks, managers, meId, today, outlookOn }: {
       <section className="card">
         <h2><Icon name="list" size={22} />Tasks</h2>
         <form className="tk-add" onSubmit={quickAdd}>
-          <input name="title" placeholder="Add a task and press Enter" aria-label="New task" required maxLength={200} />
-          <select name="assigneeId" aria-label="Assign to" defaultValue={meId}>
-            {managers.map((m) => <option key={m.id} value={m.id}>{m.id === meId ? "Assign to: Me" : `Assign to: ${m.name}`}</option>)}
-          </select>
-          <input name="dueDate" type="date" aria-label="Due date" />
+          <label className="tk-f tk-f-title">Task
+            <input name="title" placeholder="What needs to be done?" required maxLength={200} />
+          </label>
+          <div className="tk-f">
+            <span className="tk-f-l">Assign to</span>
+            <AssigneePick dropdown managers={managers} meId={meId} value={addIds} onChange={setAddIds} />
+          </div>
+          <label className="tk-f">Due date <span className="tk-opt">(optional)</span>
+            <input name="dueDate" type="date" />
+          </label>
           <input type="hidden" name="showOnCalendar" value="on" />
-          <button className="gold" disabled={busy}><Icon name="plus" size={18} />Add</button>
+          <div className="tk-f tk-f-go">
+            <span className="tk-f-l">&nbsp;</span>
+            <button className="gold" disabled={busy}><Icon name="plus" size={18} />Add task</button>
+          </div>
         </form>
+        <p className="muted tk-hint">Tick more than one person to give each of them their own copy of the task.</p>
         {err && !d && <p className="flash error" role="alert">{err}</p>}
         {shown.length === 0 && <p className="muted">No tasks here yet.</p>}
         {group("Overdue", g.overdue)}
@@ -134,11 +146,11 @@ export default function TasksView({ tasks, managers, meId, today, outlookOn }: {
               <label>Due date<input name="dueDate" type="date" defaultValue={d.dueDate ?? ""} disabled={ro} /></label>
               <label>Time (optional)<input name="dueTime" type="time" defaultValue={d.dueTime ?? ""} disabled={ro} /></label>
             </div>
-            <label>Assigned to
-              <select name="assigneeId" defaultValue={d.assigneeId} disabled={ro}>
-                {managers.map((m) => <option key={m.id} value={m.id}>{m.id === meId ? `${m.name} (me)` : m.name}</option>)}
-              </select>
-            </label>
+            <div className="tk-f">
+              <span className="tk-f-l">Assigned to</span>
+              <AssigneePick managers={managers} meId={meId} value={editIds} onChange={setEditIds} disabled={ro} />
+              {!ro && <span className="muted tk-hint">Tick more than one person to give each of them their own copy.</span>}
+            </div>
             <label className="inline"><input type="checkbox" name="showOnCalendar" defaultChecked={d.showOnCalendar} disabled={ro} /> Show on their Outlook calendar</label>
             {d.syncError && <p className="flash error" role="alert">{d.syncError}</p>}
             {err && <p className="flash error" role="alert">{err}</p>}
