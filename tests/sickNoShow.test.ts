@@ -93,3 +93,18 @@ describe("wording", () => {
     expect(describeBody(body("noshow", "ALL"))).toBe("whole day: no show");
   });
 });
+
+describe("editing a hybrid employee's day keeps that day's role", () => {
+  const parseSet = (extra: object) => { const p = parseCellBody({ date: D, name: "Ana", userId: "u1", title: "Security", op: "shift", slot: "SHIFT2", start: "12:00", end: "20:00", ...extra }); if (!p.ok) throw new Error(p.error); return p; };
+  it("a new shift on a day she is already Security stays Security, even if the rest of the week says BudTend.", () => {
+    const p = parseSet({});
+    const rows = [{ ...row("OPEN", 540, 1020), jobTitle: "Security" }, { ...row("OPEN", 540, 1020, "", "o2"), date: "2026-12-08", jobTitle: "BudTend." }];
+    const out = applyToRows(rows, p.body, p.op);
+    expect(out.filter((r) => r.date === D).every((r) => r.jobTitle === "Security")).toBe(true);
+  });
+  it("a day with no shift yet takes the role sent from the board", () => {
+    const p = parseSet({});
+    const out = applyToRows([{ ...row("OPEN", 540, 1020, "", "o2"), date: "2026-12-08", jobTitle: "BudTend." }], p.body, p.op);
+    expect(out.find((r) => r.date === D)!.jobTitle).toBe("Security");
+  });
+});

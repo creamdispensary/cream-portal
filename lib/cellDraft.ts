@@ -92,7 +92,7 @@ export function applyToRows(rows: ShiftRow[], body: CellBody, op: CellOp): Shift
   const known = weekRows.find(same);
   const col = known ? known.col : weekRows.reduce((m, r) => Math.max(m, r.col), -1) + 1;
   const kept = rows.filter((r) => !plan.deleteIds.includes(r.id));
-  const added = plan.create.map((c): ShiftRow => ({ id: `draft-${++seq}`, date: body.date, userId: body.userId, nameOnSheet: body.name, jobTitle: known?.jobTitle ?? body.title, col, ...c }));
+  const added = plan.create.map((c): ShiftRow => ({ id: `draft-${++seq}`, date: body.date, userId: body.userId, nameOnSheet: body.name, jobTitle: mine.find((r) => r.jobTitle)?.jobTitle || body.title || known?.jobTitle || "", col, ...c }));
   return [...kept, ...added];
 }
 

@@ -170,7 +170,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
     setBusy(false); setPicked(null); setNote("Mark removed."); setReload((n) => n + 1); router.refresh();
   };
   const edit = (op: string, extra: Record<string, unknown> = {}) =>
-    picked && send("/api/schedule/cell", { date: picked.day.date, name: picked.person.name, userId: picked.person.userId, title: picked.person.title, slot: SLOT_KEYS[picked.slot], op, ...extra });
+    picked && send("/api/schedule/cell", { date: picked.day.date, name: picked.person.name, userId: picked.person.userId, title: picked.day.titles?.[picked.person.key] ?? picked.person.title, slot: SLOT_KEYS[picked.slot], op, ...extra });
 
   const weeks = Array.from({ length: 28 }, (_, i) => addDays(thisWeek, 7 - i * 7)); // next week, this week, then back 26 weeks
 
@@ -232,7 +232,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
           {role === "public" && <p className="muted">Sign in to see the staff schedule. Events are shown to everyone.</p>}
           {role !== "public" && data && people.length === 0 && !data.days.some((d) => d.posted) && <p className="muted">No schedule has been posted for this week yet.</p>}
 
-          {(data?.days ?? Array.from({ length: 7 }, (_, i) => ({ date: addDays(start, i), posted: false, cells: {} as Record<string, Cell[]> }))).map((day, i) => {
+          {(data?.days ?? Array.from({ length: 7 }, (_, i) => ({ date: addDays(start, i), posted: false, cells: {} as Record<string, Cell[]>, titles: {} as Record<string, string> }))).map((day, i) => {
             const evs = showEvents ? (data?.events ?? []).filter((e) => e.date === day.date) : [];
             const color = DAY_COLORS[i];
             const showGrid = people.length > 0;
@@ -244,7 +244,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
                       <th className="wk-day" style={{ color }}>{fmt(day.date, { weekday: "short" })}<br />{fmt(day.date, { month: "short", day: "numeric" })}{day.date === today && <div className="wk-tag">Today</div>}</th>
                       {showGrid && people.map((p) => (
                         <th key={p.key} className="wk-name">
-                          <span>{p.name}</span>{p.title && <small>{p.title}</small>}
+                          <span>{p.name}</span>{(day.titles?.[p.key] ?? p.title) && <small>{day.titles?.[p.key] ?? p.title}</small>}
                           {mode === "edit" && interactive && day.posted && <button type="button" className="wk-rest-btn" title={`Mark ${p.name} off for the whole day`} onClick={(e) => openCell(e, p, day, -1, { k: "empty" })}>day…</button>}
                         </th>
                       ))}

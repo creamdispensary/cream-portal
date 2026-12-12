@@ -240,9 +240,8 @@ export function parsePage(text: TextItem[], fills: Fill[], pageNo = 1): ParsedSc
     for (const col of cols as any[]) {
       const items = inBlock.filter((t) => near(t.y, roleY, 3) && t.x >= col.left - 1 && t.x + t.w / 2 < col.right);
       col.role = joinLine(items);
-      if (!employeeSet.has(col.name)) employeeSet.set(col.name, col.role);
-      else if (employeeSet.get(col.name) !== col.role)
-        warnings.push(prefix + `${dayName}: ${col.name} role '${col.role}' differs from '${employeeSet.get(col.name)}' on another day.`);
+      // a hybrid employee can have a different role on different days; every shift keeps the role printed for that day
+      if (!employeeSet.has(col.name) || (!employeeSet.get(col.name) && col.role)) employeeSet.set(col.name, col.role);
     }
 
     // rows: Open / Shift 2 / Close labels

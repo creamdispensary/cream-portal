@@ -27,7 +27,7 @@ export async function applyCellBody(raw: CellBody, meId: string): Promise<string
   const weekRows = await prisma.scheduleShift.findMany({ where: { date: { gte: weekStart, lte: addDays(weekStart, 6) } } });
   const known = weekRows.find((r) => (userId && r.userId === userId) || r.nameOnSheet === name);
   const col = known ? known.col : weekRows.reduce((m, r) => Math.max(m, r.col), -1) + 1;
-  const jobTitle = known?.jobTitle ?? b.title;
+  const jobTitle = mine.find((r) => r.jobTitle)?.jobTitle || b.title || known?.jobTitle || ""; // that day's role first, so a hybrid employee keeps the role the schedule gave them
   const upload =
     (await prisma.scheduleUpload.findFirst({ where: { weekStart } })) ??
     (await prisma.scheduleUpload.create({ data: { weekStart, filename: "Manual edit", uploadedById: meId } }));

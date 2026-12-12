@@ -115,3 +115,21 @@ describe("PTO days are only shown as PTO to managers and the employee", () => {
     expect(kinds(other.days[1].cells["u1"])).toBe("off,off,off");
   });
 });
+
+describe("hybrid employees: the role can change from day to day", () => {
+  const r = (date: string, jobTitle: string, slot = "OPEN"): SchedRowIn => ({ date, userId: "e1", nameOnSheet: "Ericka", jobTitle, slot, startMin: 540, endMin: 1020, label: "", col: 0 });
+  const rows = [r("2026-12-14", "Security"), r("2026-12-15", "BudTend."), r("2026-12-16", "Security", "CLOSE"),
+    { ...r("2026-12-17", "Security"), label: "TIME_OFF", startMin: null, endMin: null }];
+  it("shows each day's own role, and the first role only as the fallback", () => {
+    const wk = buildWeek({ weekStart: "2026-12-14", rows, timeOff: [], sick: [] });
+    const t = (date: string) => wk.days.find((d) => d.date === date)!.titles!["e1"];
+    expect(t("2026-12-14")).toBe("Security");
+    expect(t("2026-12-15")).toBe("BudTend.");
+    expect(t("2026-12-16")).toBe("Security");
+    expect(t("2026-12-18")).toBe("Security"); // no shift that day: falls back to her first role of the week
+  });
+  it("a time-off marker does not decide the role of the day", () => {
+    const wk = buildWeek({ weekStart: "2026-12-14", rows: [r("2026-12-14", "BudTend."), { ...r("2026-12-15", "Security"), label: "TIME_OFF", startMin: null, endMin: null }], timeOff: [], sick: [] });
+    expect(wk.days.find((d) => d.date === "2026-12-15")!.titles!["e1"]).toBe("BudTend.");
+  });
+});

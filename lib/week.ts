@@ -29,7 +29,10 @@ export type Cell = CellBase &
   );
 
 export type WeekPerson = { key: string; name: string; title: string; userId: string | null };
-export type WeekDay = { date: string; posted: boolean; cells: Record<string, Cell[]> };
+/** `titles` = the role each person is working THAT day (from the schedule), so a hybrid employee can be Security one day and BudTend the next. */
+export type WeekDay = { date: string; posted: boolean; cells: Record<string, Cell[]>; titles?: Record<string, string> };
+
+const OFF_MARKS = new Set(["TIME_OFF", "PTO", "UNAVAILABLE"]);
 
 export type SchedRowIn = {
   id?: string;
@@ -105,8 +108,11 @@ export function buildWeek(input: {
     const dayRows = rows.filter((r) => r.date === date);
     const posted = dayRows.length > 0;
     const cells: Record<string, Cell[]> = {};
+    const titles: Record<string, string> = {};
     for (const p of list) {
       const mine = dayRows.filter((r) => personKey(r.userId, r.nameOnSheet) === p.key);
+      const worked = [...new Set(mine.filter((r) => !OFF_MARKS.has(r.label) && r.jobTitle).map((r) => r.jobTitle))];
+      titles[p.key] = worked.length ? worked.join(" / ") : p.title;
       const row: Cell[] = [{ k: "empty" }, { k: "empty" }, { k: "empty" }];
       let working = false;
       for (const r of mine) {
@@ -153,7 +159,7 @@ export function buildWeek(input: {
         else row[i] = { k: "sick", tip: `Called out sick${h ? ` (${h})` : ""}`, ...keep };
       }
     }
-    return { date, posted, cells };
+    return { date, posted, cells, titles };
   });
 
   return { people: list.map(({ key, name, title, userId }) => ({ key, name, title, userId })), days };
