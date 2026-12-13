@@ -226,8 +226,8 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
             {role === "manager" && <span><i style={{ background: "#1f8a3b" }} />Sick (paid)</span>}
             {role === "manager" && <span><i style={{ background: "#6d1510" }} />No show</span>}
             {role !== "public" && <span><i style={{ background: "#d9d9d9" }} />Regular day off</span>}
-            {showEvents && <span><i style={{ background: "#dcc6ee", border: "1px solid #6b2fa0" }} />★ Event</span>}
-            {showEvents && <span><i style={{ background: "#efe4f8", border: "1px solid #9366bd" }} />Outlook event</span>}
+            {showEvents && <span><i style={{ background: "#c92a27", border: "1px solid #8f1b19" }} />★ Event</span>}
+            {showEvents && <span><i style={{ background: "#f7c9c6", border: "1px solid #e07a77" }} />Outlook event</span>}
           </div>
           {role === "public" && <p className="muted">Sign in to see the staff schedule. Events are shown to everyone.</p>}
           {role !== "public" && data && people.length === 0 && !data.days.some((d) => d.posted) && <p className="muted">No schedule has been posted for this week yet.</p>}

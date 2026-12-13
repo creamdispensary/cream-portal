@@ -104,8 +104,8 @@ export default function Calendar({ today }: { today: string }) {
       </div>
       {errors.map((e) => <div key={e} className="msg warn">{e}</div>)}
       <div className="legend">
-        <span><i style={{ background: "#6b2fa0", border: "1px solid #4b2468" }} />★ Events</span>
-        <span><i style={{ background: "#9366bd" }} />Outlook events</span>
+        <span><i style={{ background: "#c92a27", border: "1px solid #8f1b19" }} />★ Events</span>
+        <span><i style={{ background: "#f7c9c6", border: "1px solid #e07a77" }} />Outlook events</span>
         <span><i style={{ background: "#1a1a1a" }} />Requested time off (approved)</span>
         {role !== "public" && <span><i style={{ background: "#002060" }} />PTO</span>}
         {role !== "public" && <span><i style={{ background: "#f07f1a" }} />Time off (pending)</span>}
