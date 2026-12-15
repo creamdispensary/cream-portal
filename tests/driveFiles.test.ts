@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSeeDrivePath, cleanDriveName, exportPlan, fmtFileSize, inlineSafe, isPortalName, isProtected } from "../lib/driveCore";
+import { canSeeDrivePath, cleanDriveName, exportPlan, fmtFileSize, inlineSafe, isPortalName, isProtected, fileKind } from "../lib/driveCore";
 
 describe("Files page rules", () => {
   it("hides HR & Employee Records (and everything inside) from non-admins", () => {
@@ -37,5 +37,12 @@ describe("Files page rules", () => {
     expect(isProtected("Backups", "x", {})).toBe(true);
     expect(isProtected("Photos", "abc", { DRIVE_FOLDER_ID: "abc" })).toBe(true);
     expect(isProtected("Photos", "abc", {})).toBe(false);
+  });
+  it("sorts items into icon-view kinds", () => {
+    expect(fileKind("application/pdf", "a")).toBe("pdf");
+    expect(fileKind("application/vnd.google-apps.folder", "x")).toBe("folder");
+    expect(fileKind("image/png", "x.png")).toBe("image");
+    expect(fileKind("application/octet-stream", "pay.xlsx")).toBe("sheet");
+    expect(fileKind("application/zip", "a.zip")).toBe("other");
   });
 });

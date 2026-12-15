@@ -517,3 +517,32 @@ details.edit{background:#f7fbfd}
 .fl-mv-list{list-style:none;margin:0;padding:0;max-height:260px;overflow:auto;border:1px solid #dadce0;border-radius:10px}
 .fl-mv-list button{display:flex;align-items:center;gap:.6rem;width:100%;min-height:44px;padding:0 .9rem;border:0;border-bottom:1px solid #eef2f4;background:#fff;font:inherit;font-weight:500;color:var(--ink);text-align:left;cursor:pointer;border-radius:0}
 .fl-mv-list button:hover{background:var(--soft-cyan)}
+/* icon view */
+.fl-view{display:inline-flex;border:1.5px solid #747775;border-radius:99px;overflow:hidden;margin-left:auto}
+.fl-view a{min-width:56px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;color:#5f6368;background:#fff}
+.fl-view a+a{border-left:1.5px solid #747775}
+.fl-view a.on{background:var(--cyan);color:var(--ink)}
+.fl-gh{font-size:.95rem;margin:1.1rem 0 .6rem;color:#5f6368;font-weight:600}
+.fl-gfolders{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.8rem}
+.fl-gfiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:1rem}
+.fl-card{position:relative;min-width:0;padding:0;border:1px solid #dadce0;border-radius:14px;background:#f8fbfd;display:block;min-height:0}
+.fl-card:not(.fl-head):hover{background:#e8f4fa}
+.fl-clink{display:flex;color:var(--ink);text-decoration:none;min-width:0}
+.fl-cfolder .fl-clink{align-items:center;gap:.8rem;padding:.5rem 3.2rem .5rem 1rem;min-height:56px}
+.fl-cfolder .fl-cico{display:inline-flex;color:#5f6368}.fl-cfolder .fl-cico .ico{fill:#5f6368}
+.fl-cfolder .fl-lock{position:absolute;left:3rem;bottom:2px}
+.fl-cname{display:flex;flex-direction:column;min-width:0}
+.fl-cname small{color:#5f6368;font-size:.78rem}
+.fl-gfiles .fl-clink{flex-direction:column}
+.fl-gfiles .fl-cico{height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.3rem;border-radius:14px 14px 0 0;background:#eef2f4;color:#5f6368}
+.fl-gfiles .fl-cico em{font-style:normal;font-size:.75rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.fl-gfiles .k-pdf{background:#fbe6e5;color:var(--persian)}
+.fl-gfiles .k-sheet{background:#e0f3e7;color:#1f7a45}
+.fl-gfiles .k-image{background:#e3eefa;color:#2f6fb3}
+.fl-gfiles .k-doc{background:#e6f3f9;color:var(--cyan-dark)}
+.fl-gfiles .fl-cname{padding:.6rem .8rem .7rem 1rem;padding-right:3rem}
+.fl-cmenu{position:absolute;right:2px}
+.fl-gfolders .fl-cmenu{top:6px}
+.fl-gfiles .fl-cmenu{bottom:4px}
+.fl-card .fl-pop{top:46px}
+.fl-gfiles .fl-card .fl-pop{top:auto;bottom:46px}

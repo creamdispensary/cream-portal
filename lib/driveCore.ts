@@ -112,3 +112,16 @@ export const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
 
 /** True if this item may not be moved or deleted from the Files page (the portal depends on its name/place). */
 export const isProtected = (name: string, id: string, env: Record<string, string | undefined> = process.env) => isPortalName(name) || env.DRIVE_FOLDER_ID === id;
+
+export type FileKind = "folder" | "pdf" | "image" | "sheet" | "doc" | "other";
+/** Rough type of a Drive item, for the icon view. */
+export function fileKind(mime: string, name: string): FileKind {
+  const n = name.toLowerCase();
+  if (mime === "application/vnd.google-apps.folder") return "folder";
+  if (mime === "application/pdf" || n.endsWith(".pdf")) return "pdf";
+  if (mime.startsWith("image/")) return "image";
+  if (mime.includes("spreadsheet") || mime === "text/csv" || /\.(xlsx?|csv)$/.test(n)) return "sheet";
+  if (mime.includes("document") || mime.includes("word") || mime === "text/plain" || /\.(docx?|txt)$/.test(n)) return "doc";
+  return "other";
+}
+export const FILE_KIND_LABEL: Record<FileKind, string> = { folder: "Folder", pdf: "PDF", image: "Image", sheet: "Spreadsheet", doc: "Document", other: "File" };
