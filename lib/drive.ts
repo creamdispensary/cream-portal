@@ -269,3 +269,40 @@ export async function trashEmployeeNote(name: string, file: string): Promise<"tr
     throw e;
   }
 }
+
+// ---------- Files page (read-only browsing of the CREAM Drive folder) ----------
+export type DriveEntry = { id: string; name: string; mimeType: string; isFolder: boolean; modifiedTime: string | null; size: string | null; owner: string | null; parents: string[] };
+const META = "id,name,mimeType,modifiedTime,size,parents,owners(displayName)";
+const toEntry = (f: any): DriveEntry => ({ id: f.id, name: f.name, mimeType: f.mimeType, isFolder: f.mimeType === FOLDER_MIME, modifiedTime: f.modifiedTime ?? null, size: f.size ?? null, owner: f.owners?.[0]?.displayName ?? null, parents: f.parents ?? [] });
+
+export const browseRoot = () => rootId();
+export async function driveEntry(id: string): Promise<DriveEntry | null> {
+  if (!/^[A-Za-z0-9_-]{10,80}$/.test(id)) return null;
+  try { return toEntry(await json(`${API}/files/${id}?fields=${META}`)); } catch { return null; }
+}
+/** Path from the top CREAM folder down to this item ([top, ..., item]); null if it is not inside the top folder. */
+export async function drivePath(id: string): Promise<DriveEntry[] | null> {
+  const root = await rootId();
+  const chain: DriveEntry[] = [];
+  let cur = await driveEntry(id);
+  for (let i = 0; cur && i < 12; i++) {
+    chain.unshift(cur);
+    if (cur.id === root) return chain;
+    cur = cur.parents[0] ? await driveEntry(cur.parents[0]) : null;
+  }
+  return null;
+}
+export async function driveList(folderId: string): Promise<DriveEntry[]> {
+  const out: DriveEntry[] = [];
+  let page = "";
+  do {
+    const j = await json<{ files: any[]; nextPageToken?: string }>(`${API}/files?q=${encodeURIComponent(`'${folderId}' in parents and trashed=false`)}&fields=nextPageToken,files(${META})&pageSize=200&orderBy=${encodeURIComponent("folder,name_natural")}${page ? `&pageToken=${page}` : ""}`);
+    out.push(...j.files.map(toEntry));
+    page = j.nextPageToken ?? "";
+  } while (page && out.length < 1000);
+  return out;
+}
+/** The file's bytes (Google Docs/Sheets are exported to PDF/XLSX). */
+export async function driveDownload(e: DriveEntry, exportMime?: string): Promise<Response> {
+  return call(exportMime ? `${API}/files/${e.id}/export?mimeType=${encodeURIComponent(exportMime)}` : `${API}/files/${e.id}?alt=media`);
+}

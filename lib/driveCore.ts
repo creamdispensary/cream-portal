@@ -66,3 +66,31 @@ export function scheduleFileName(start: string, end: string): string {
   const range = y1 === y2 && m1 === m2 ? `${MONTHS[m1 - 1]} ${d1}-${d2}` : `${MONTHS[m1 - 1]} ${d1}-${MONTHS[m2 - 1]} ${d2}`;
   return `${range} (${year}).pdf`;
 }
+
+/** Files page: a folder is hidden from non-admins when it is (or sits inside) HR & Employee Records. `names` = folder names below the top folder. */
+export const canSeeDrivePath = (names: string[], admin: boolean) => admin || names[0] !== HR_FOLDERS.root;
+
+export function fmtFileSize(bytes: number | string | undefined | null): string {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || bytes === undefined || bytes === null || bytes === "") return "—";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  return `${(n / 1024 ** 3).toFixed(1)} GB`;
+}
+
+/** How a Drive file is served: Google Docs/Sheets/Slides are exported, everything else is passed through. */
+export function exportPlan(mime: string, name: string): { exportMime?: string; mime: string; filename: string } {
+  const exp: Record<string, [string, string]> = {
+    "application/vnd.google-apps.document": ["application/pdf", ".pdf"],
+    "application/vnd.google-apps.presentation": ["application/pdf", ".pdf"],
+    "application/vnd.google-apps.spreadsheet": ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"],
+    "application/vnd.google-apps.drawing": ["application/pdf", ".pdf"],
+  };
+  const e = exp[mime];
+  if (e) return { exportMime: e[0], mime: e[0], filename: name.toLowerCase().endsWith(e[1]) ? name : name + e[1] };
+  return { mime, filename: name };
+}
+
+/** Only these are shown in the browser tab; anything else (html, svg, scripts) is always downloaded. */
+export const inlineSafe = (mime: string) => mime === "application/pdf" || /^image\/(png|jpe?g|gif|webp)$/.test(mime) || mime === "text/plain";

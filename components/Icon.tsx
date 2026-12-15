@@ -37,6 +37,10 @@ const P: Record<string, ReactNode> = {
   play: <><path d="M8 5.5v13l11-6.5-11-6.5Z" /></>,
   stop: <><rect x="6" y="6" width="12" height="12" rx="3" /></>,
   key: <><circle cx="8" cy="14" r="3.5" /><path d="M10.6 11.4 19 3M15.5 6.5l2.5 2.5" /></>,
+  folder: <><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" /></>,
+  download: <><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" /></>,
+  search: <><circle cx="10.5" cy="10.5" r="6" /><path d="M15 15l5 5" /></>,
+  lock: <><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /></>,
   pulse: <><path d="M3 12h4l2.5-6 4 12 2.5-6H21" /></>,
 };
 
