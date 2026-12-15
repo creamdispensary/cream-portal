@@ -275,14 +275,20 @@ export type DriveEntry = { id: string; name: string; mimeType: string; isFolder:
 const META = "id,name,mimeType,modifiedTime,size,parents,owners(displayName)";
 const toEntry = (f: any): DriveEntry => ({ id: f.id, name: f.name, mimeType: f.mimeType, isFolder: f.mimeType === FOLDER_MIME, modifiedTime: f.modifiedTime ?? null, size: f.size ?? null, owner: f.owners?.[0]?.displayName ?? null, parents: f.parents ?? [] });
 
-export const browseRoot = () => rootId();
+let myDriveId: string | null = null;
+/** Top of the Files page: the whole Google Drive ("My Drive"), or FILES_ROOT_ID if that is set. */
+export async function browseRoot(): Promise<string> {
+  if (process.env.FILES_ROOT_ID) return process.env.FILES_ROOT_ID;
+  if (myDriveId) return myDriveId;
+  return (myDriveId = (await json<{ id: string }>(`${API}/files/root?fields=id`)).id);
+}
 export async function driveEntry(id: string): Promise<DriveEntry | null> {
-  if (!/^[A-Za-z0-9_-]{10,80}$/.test(id)) return null;
+  if (id !== "root" && !/^[A-Za-z0-9_-]{10,80}$/.test(id)) return null;
   try { return toEntry(await json(`${API}/files/${id}?fields=${META}`)); } catch { return null; }
 }
 /** Path from the top CREAM folder down to this item ([top, ..., item]); null if it is not inside the top folder. */
 export async function drivePath(id: string): Promise<DriveEntry[] | null> {
-  const root = await rootId();
+  const root = await browseRoot();
   const chain: DriveEntry[] = [];
   let cur = await driveEntry(id);
   for (let i = 0; cur && i < 12; i++) {

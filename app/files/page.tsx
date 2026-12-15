@@ -38,7 +38,7 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
     <section className="card fl">
       <div className="fl-top">
         <h2><Icon name="folder" size={22} />Files</h2>
-        <span className="tk-pill">Your CREAM Google Drive</span>
+        <span className="tk-pill">Your Google Drive</span>
       </div>
       {error ? <p className="flash err">{error} <Link href="/files">Back to the top folder</Link></p> : (
         <>
@@ -47,7 +47,7 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
               {path.map((p, i) => (
                 <span key={p.id}>
                   {i > 0 && <Icon name="right" size={16} />}
-                  {i === path.length - 1 ? <b>{i === 0 ? "CREAM Portal" : p.name}</b> : <Link href={i === 0 ? "/files" : `/files?f=${p.id}`}>{i === 0 ? "CREAM Portal" : p.name}</Link>}
+                  {i === path.length - 1 ? <b>{i === 0 ? "My Drive" : p.name}</b> : <Link href={i === 0 ? "/files" : `/files?f=${p.id}`}>{i === 0 ? "My Drive" : p.name}</Link>}
                 </span>
               ))}
             </nav>
@@ -69,7 +69,7 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
                     <span className={e.isFolder ? "fl-ico fl-folder" : "fl-ico"}><Icon name={e.isFolder ? "folder" : "list"} size={22} /></span>
                     <span className="fl-nm">{e.name}</span>
                   </a>
-                  {e.isFolder && !path[1] && e.name === "HR & Employee Records" && <span className="fl-lock"><Icon name="lock" size={12} />Admins only</span>}
+                  {e.isFolder && e.name === "HR & Employee Records" && <span className="fl-lock"><Icon name="lock" size={12} />Admins only</span>}
                 </span>
                 <span className="fl-owner" role="cell">{e.owner ?? "—"}</span>
                 <span className="fl-mod" role="cell">{when(e.modifiedTime)}</span>

@@ -67,8 +67,8 @@ export function scheduleFileName(start: string, end: string): string {
   return `${range} (${year}).pdf`;
 }
 
-/** Files page: a folder is hidden from non-admins when it is (or sits inside) HR & Employee Records. `names` = folder names below the top folder. */
-export const canSeeDrivePath = (names: string[], admin: boolean) => admin || names[0] !== HR_FOLDERS.root;
+/** Files page: a folder is hidden from non-admins when it is (or sits anywhere inside) HR & Employee Records. `names` = names below the top of the Drive. */
+export const canSeeDrivePath = (names: string[], admin: boolean) => admin || !names.includes(HR_FOLDERS.root);
 
 export function fmtFileSize(bytes: number | string | undefined | null): string {
   const n = Number(bytes);

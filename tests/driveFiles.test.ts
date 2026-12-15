@@ -6,6 +6,7 @@ describe("Files page rules", () => {
     expect(canSeeDrivePath(["HR & Employee Records"], false)).toBe(false);
     expect(canSeeDrivePath(["HR & Employee Records", "Employees - Active", "Jane"], false)).toBe(false);
     expect(canSeeDrivePath(["HR & Employee Records", "Employees - Active"], true)).toBe(true);
+    expect(canSeeDrivePath(["CREAM Portal", "HR & Employee Records", "x"], false)).toBe(false);
     expect(canSeeDrivePath(["Schedules"], false)).toBe(true);
     expect(canSeeDrivePath([], false)).toBe(true);
   });
