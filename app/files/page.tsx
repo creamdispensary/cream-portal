@@ -1,7 +1,10 @@
 import Link from "next/link";
+import FileRowMenu from "@/components/FileRowMenu";
+import FilesDnd from "@/components/FilesDnd";
+import FilesToolbar from "@/components/FilesToolbar";
 import Icon from "@/components/Icon";
 import { isAdmin, requireManager } from "@/lib/auth";
-import { canSeeDrivePath, driveConfigured, fmtFileSize } from "@/lib/driveCore";
+import { canSeeDrivePath, driveConfigured, fmtFileSize, isPortalName } from "@/lib/driveCore";
 import { driveList, drivePath, browseRoot, type DriveEntry } from "@/lib/drive";
 
 export const dynamic = "force-dynamic";
@@ -35,10 +38,10 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
   const shown = q ? items.filter((e) => e.name.toLowerCase().includes(q)) : items;
   const cur = path[path.length - 1];
   return (
-    <section className="card fl">
+    <section className="card fl" id="fl-root">
       <div className="fl-top">
         <h2><Icon name="folder" size={22} />Files</h2>
-        <span className="tk-pill">Your Google Drive</span>
+        <div className="fl-top-r"><span className="tk-pill">Your Google Drive</span>{cur && <FilesToolbar parentId={cur.id} />}</div>
       </div>
       {error ? <p className="flash err">{error} <Link href="/files">Back to the top folder</Link></p> : (
         <>
@@ -57,13 +60,14 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
               <input type="search" name="q" defaultValue={searchParams.q ?? ""} placeholder="Search in this folder" aria-label="Search in this folder" />
             </form>
           </div>
+          <FilesDnd />
           <div className="fl-table" role="table" aria-label="Files and folders">
             <div className="fl-row fl-head" role="row">
               <span className="fl-name" role="columnheader">Name</span><span className="fl-owner" role="columnheader">Owner</span><span className="fl-mod" role="columnheader">Last modified</span><span className="fl-size" role="columnheader">File size</span><span className="fl-act" />
             </div>
             {shown.length === 0 && <p className="fl-empty">{q ? "Nothing here matches your search." : "This folder is empty."}</p>}
             {shown.map((e) => (
-              <div className="fl-row" role="row" key={e.id}>
+              <div className="fl-row" role="row" key={e.id} data-id={e.id} data-folder={e.isFolder ? "1" : "0"} data-locked={isPortalName(e.name) ? "1" : "0"} draggable={!isPortalName(e.name)}>
                 <span className="fl-name" role="cell">
                   <a href={e.isFolder ? `/files?f=${e.id}` : `/api/files/${e.id}`} target={e.isFolder ? undefined : "_blank"} rel="noreferrer">
                     <span className={e.isFolder ? "fl-ico fl-folder" : "fl-ico"}><Icon name={e.isFolder ? "folder" : "list"} size={22} /></span>
@@ -75,18 +79,12 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
                 <span className="fl-mod" role="cell">{when(e.modifiedTime)}</span>
                 <span className="fl-size" role="cell">{e.isFolder ? "—" : fmtFileSize(e.size)}</span>
                 <span className="fl-act" role="cell">
-                  <details className="fl-menu">
-                    <summary aria-label={`More actions for ${e.name}`}>⋮</summary>
-                    <div>
-                      <a href={e.isFolder ? `/files?f=${e.id}` : `/api/files/${e.id}`} target={e.isFolder ? undefined : "_blank"} rel="noreferrer"><Icon name="eye" size={16} />Open</a>
-                      {!e.isFolder && <a href={`/api/files/${e.id}?dl=1`}><Icon name="download" size={16} />Download</a>}
-                    </div>
-                  </details>
+                  <FileRowMenu id={e.id} name={e.name} isFolder={e.isFolder} locked={isPortalName(e.name)} />
                 </span>
               </div>
             ))}
           </div>
-          <p className="fl-foot">{shown.length} item{shown.length === 1 ? "" : "s"}. This is a view of your Google Drive: files are opened and downloaded here, but changes are made in Google Drive itself.</p>
+          <p className="fl-foot">{shown.length} item{shown.length === 1 ? "" : "s"}. Drag files or folders onto this page to upload them, or drag a row onto a folder to move it. Folders the portal itself uses can't be renamed here.</p>
         </>
       )}
     </section>

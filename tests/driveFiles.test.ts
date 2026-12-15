@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canSeeDrivePath, exportPlan, fmtFileSize, inlineSafe } from "../lib/driveCore";
+import { canSeeDrivePath, cleanDriveName, exportPlan, fmtFileSize, inlineSafe, isPortalName, isProtected } from "../lib/driveCore";
 
 describe("Files page rules", () => {
   it("hides HR & Employee Records (and everything inside) from non-admins", () => {
@@ -25,5 +25,17 @@ describe("Files page rules", () => {
     expect(inlineSafe("application/pdf")).toBe(true);
     expect(inlineSafe("text/html")).toBe(false);
     expect(inlineSafe("image/svg+xml")).toBe(false);
+  });
+  it("cleans names and protects the folders the portal looks up by name", () => {
+    expect(cleanDriveName("  New\u0000  folder ")).toBe("New folder");
+    expect(cleanDriveName("   ")).toBeNull();
+    expect(cleanDriveName("x".repeat(201))).toBeNull();
+    expect(isPortalName("Schedules")).toBe(true);
+    expect(isPortalName("Holiday photos")).toBe(false);
+  });
+  it("protects portal folders and the top folder from move/delete", () => {
+    expect(isProtected("Backups", "x", {})).toBe(true);
+    expect(isProtected("Photos", "abc", { DRIVE_FOLDER_ID: "abc" })).toBe(true);
+    expect(isProtected("Photos", "abc", {})).toBe(false);
   });
 });

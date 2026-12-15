@@ -94,3 +94,21 @@ export function exportPlan(mime: string, name: string): { exportMime?: string; m
 
 /** Only these are shown in the browser tab; anything else (html, svg, scripts) is always downloaded. */
 export const inlineSafe = (mime: string) => mime === "application/pdf" || /^image\/(png|jpe?g|gif|webp)$/.test(mime) || mime === "text/plain";
+
+/** Names the portal looks up by name in Drive; renaming them would make it create duplicates. */
+export const PORTAL_NAMES = new Set<string>([
+  "Master Data", "Backups", "Daily Excel Copies", "Database (for restore)", "Schedules",
+  HR_FOLDERS.root, HR_FOLDERS.active, HR_FOLDERS.terminated, HR_FOLDERS.notes, "CREAM Master Data.xlsx",
+]);
+export const isPortalName = (name: string) => PORTAL_NAMES.has(name);
+
+/** Cleans a name typed for a file/folder; returns null if it is empty or too long. */
+export function cleanDriveName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const n = raw.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim();
+  return n && n.length <= 200 ? n : null;
+}
+export const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
+
+/** True if this item may not be moved or deleted from the Files page (the portal depends on its name/place). */
+export const isProtected = (name: string, id: string, env: Record<string, string | undefined> = process.env) => isPortalName(name) || env.DRIVE_FOLDER_ID === id;

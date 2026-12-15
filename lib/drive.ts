@@ -312,3 +312,37 @@ export async function driveList(folderId: string): Promise<DriveEntry[]> {
 export async function driveDownload(e: DriveEntry, exportMime?: string): Promise<Response> {
   return call(exportMime ? `${API}/files/${e.id}/export?mimeType=${encodeURIComponent(exportMime)}` : `${API}/files/${e.id}?alt=media`);
 }
+
+// ---------- Files page: changes (new folder, rename, upload) ----------
+export async function driveCreateFolder(parent: string, name: string): Promise<string> {
+  const r = await json<{ id: string }>(`${API}/files?fields=id`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [parent] }) });
+  return r.id;
+}
+export async function driveRename(id: string, name: string): Promise<void> {
+  await call(`${API}/files/${id}?fields=id`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+}
+/** Streams an upload straight to Drive (resumable session), so big phone videos don't sit in memory. */
+export async function driveUpload(parent: string, name: string, mime: string, length: number, body: ReadableStream<Uint8Array> | null): Promise<string> {
+  if (length === 0 || !body) {
+    const r = await json<{ id: string }>(`${API}/files?fields=id`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, parents: [parent] }) });
+    return r.id;
+  }
+  const init = await call(`${UPLOAD}/files?uploadType=resumable&fields=id`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": mime, "X-Upload-Content-Length": String(length) },
+    body: JSON.stringify({ name, parents: [parent] }),
+  });
+  const session = init.headers.get("location");
+  if (!session) throw new Error("Google Drive did not start the upload");
+  const put = await fetch(session, { method: "PUT", headers: { "Content-Type": mime, "Content-Length": String(length) }, body: body as any, duplex: "half", signal: AbortSignal.timeout(10 * 60_000) } as any);
+  if (!put.ok) throw new Error(`Google Drive said ${put.status}: ${(await put.text()).slice(0, 200)}`);
+  return ((await put.json()) as { id: string }).id;
+}
+
+// ---------- Files page: move and delete (delete = Google Drive's trash, restorable for 30 days) ----------
+export async function driveMove(id: string, from: string, to: string): Promise<void> {
+  await call(`${API}/files/${id}?addParents=${to}&removeParents=${from}&fields=id`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: "{}" });
+}
+export async function driveTrash(id: string): Promise<void> {
+  await call(`${API}/files/${id}?fields=id`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) });
+}
