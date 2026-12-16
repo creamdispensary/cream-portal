@@ -555,11 +555,11 @@ export async function postMessage(formData: FormData) {
   const me = await requireManager();
   const everyone = await prisma.user.findMany({ where: { active: true }, select: { id: true } });
   const v = validateMessage(formData.get("body"), splitAudience(String(formData.get("audience") ?? "")), new Set(everyone.map((u: { id: string }) => u.id)));
-  if (!v.ok) return back("/manager/messages", "error", v.error);
+  if (!v.ok) return back("/messages", "error", v.error);
   await prisma.message.create({ data: { body: v.body, audience: v.audience, authorId: me.id, authorName: me.name } });
   revalidatePath("/");
-  revalidatePath("/manager/messages");
-  return back("/manager/messages", "ok", "Posted. It now shows at the top of their dashboards until you take it down.");
+  revalidatePath("/messages");
+  return back("/messages", "ok", "Posted. It now shows at the top of their dashboards until you take it down.");
 }
 
 export async function takeDownMessage(formData: FormData) {
@@ -567,6 +567,6 @@ export async function takeDownMessage(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   await prisma.message.updateMany({ where: { id, takenDownAt: null }, data: { takenDownAt: new Date(), takenDownBy: me.name } });
   revalidatePath("/");
-  revalidatePath("/manager/messages");
-  return back("/manager/messages", "ok", "Taken down. It no longer shows on anyone's dashboard.");
+  revalidatePath("/messages");
+  return back("/messages", "ok", "Taken down. It no longer shows on anyone's dashboard.");
 }
