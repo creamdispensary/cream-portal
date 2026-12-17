@@ -45,7 +45,7 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
   const plain = shown.filter((e) => !e.isFolder);
   const card = (e: DriveEntry) => (
     <div className={`fl-row fl-card${e.isFolder ? " fl-cfolder" : ""}`} key={e.id} data-id={e.id} data-folder={e.isFolder ? "1" : "0"} data-locked={isPortalName(e.name) ? "1" : "0"} draggable={!isPortalName(e.name)}>
-      <a href={e.isFolder ? `/files?f=${e.id}` : `/api/files/${e.id}`} target={e.isFolder ? undefined : "_blank"} rel="noreferrer" className="fl-clink">
+      <a href={e.isFolder ? `/files?f=${e.id}` : `/api/files/${e.id}`} target={e.isFolder ? undefined : "_blank"} rel="noreferrer" className="fl-clink" draggable={false}>
         <span className={`fl-cico k-${fileKind(e.mimeType, e.name)}`}><Icon name={e.isFolder ? "folder" : "list"} size={e.isFolder ? 22 : 44} />{!e.isFolder && <em>{FILE_KIND_LABEL[fileKind(e.mimeType, e.name)]}</em>}</span>
         <span className="fl-cname"><span className="fl-nm">{e.name}</span>{!e.isFolder && <small>{when(e.modifiedTime)} · {fmtFileSize(e.size)}</small>}</span>
       </a>
@@ -66,7 +66,7 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
               {path.map((p, i) => (
                 <span key={p.id}>
                   {i > 0 && <Icon name="right" size={16} />}
-                  {i === path.length - 1 ? <b>{i === 0 ? "My Drive" : p.name}</b> : <Link href={i === 0 ? "/files" : `/files?f=${p.id}`}>{i === 0 ? "My Drive" : p.name}</Link>}
+                  {i === path.length - 1 ? <b>{i === 0 ? "My Drive" : p.name}</b> : <Link href={i === 0 ? "/files" : `/files?f=${p.id}`} data-id={p.id} data-folder="1" draggable={false}>{i === 0 ? "My Drive" : p.name}</Link>}
                 </span>
               ))}
             </nav>
@@ -97,7 +97,7 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
             {shown.map((e) => (
               <div className="fl-row" role="row" key={e.id} data-id={e.id} data-folder={e.isFolder ? "1" : "0"} data-locked={isPortalName(e.name) ? "1" : "0"} draggable={!isPortalName(e.name)}>
                 <span className="fl-name" role="cell">
-                  <a href={e.isFolder ? `/files?f=${e.id}` : `/api/files/${e.id}`} target={e.isFolder ? undefined : "_blank"} rel="noreferrer">
+                  <a href={e.isFolder ? `/files?f=${e.id}` : `/api/files/${e.id}`} target={e.isFolder ? undefined : "_blank"} rel="noreferrer" draggable={false}>
                     <span className={e.isFolder ? "fl-ico fl-folder" : "fl-ico"}><Icon name={e.isFolder ? "folder" : "list"} size={22} /></span>
                     <span className="fl-nm">{e.name}</span>
                   </a>
@@ -113,7 +113,7 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
             ))}
           </div>
           )}
-          <p className="fl-foot">{shown.length} item{shown.length === 1 ? "" : "s"}. Drag files or folders onto this page to upload them, or drag a row onto a folder to move it. Folders the portal itself uses can't be renamed here.</p>
+          <p className="fl-foot">{shown.length} item{shown.length === 1 ? "" : "s"}. Drag files or folders onto this page to upload them, or drag a file or folder onto a folder, or onto a folder in the path at the top, to move it. Folders the portal itself uses can't be renamed here.</p>
         </>
       )}
     </section>

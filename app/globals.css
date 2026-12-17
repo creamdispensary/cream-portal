@@ -546,3 +546,4 @@ details.edit{background:#f7fbfd}
 .fl-gfiles .fl-cmenu{bottom:4px}
 .fl-card .fl-pop{top:46px}
 .fl-gfiles .fl-card .fl-pop{top:auto;bottom:46px}
+.fl-crumb a.fl-dropt{background:#bfe0ee!important;outline:2px dashed var(--cyan-dark);outline-offset:-2px;color:var(--ink)}

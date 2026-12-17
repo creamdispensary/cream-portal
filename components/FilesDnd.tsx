@@ -2,7 +2,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
-/** Drag a row onto a folder row (or a breadcrumb folder) to move it, like Google Drive. */
+/** Drag a file or folder onto a folder in the list or onto any folder in the breadcrumb (My Drive > ... ) to move it, like Google Drive. */
 export default function FilesDnd() {
   const router = useRouter();
   useEffect(() => {
@@ -15,7 +15,7 @@ export default function FilesDnd() {
       e.dataTransfer!.setData("application/x-cream-item", row.dataset.id!);
       e.dataTransfer!.effectAllowed = "move";
     };
-    const target = (e: DragEvent) => (e.target as HTMLElement).closest<HTMLElement>('.fl-row[data-folder="1"]');
+    const target = (e: DragEvent) => (e.target as HTMLElement).closest<HTMLElement>('.fl-row[data-folder="1"], .fl-crumb a[data-folder="1"]');
     const over = (e: DragEvent) => {
       if (!e.dataTransfer?.types.includes("application/x-cream-item")) return;
       const t = target(e);
