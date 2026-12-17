@@ -1,2 +1,2 @@
 import { redirect } from "next/navigation";
-export default function Settings() { redirect("/settings/clock-location"); }
+export default function Settings() { redirect("/settings/users"); }

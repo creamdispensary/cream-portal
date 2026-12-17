@@ -59,14 +59,14 @@ export async function saveUser(formData: FormData) {
   const input: Record<string, FormDataEntryValue> = Object.fromEntries(formData);
   if (!admin) { input.pay = "0"; input.role = "EMPLOYEE"; } // placeholders; real values are kept below
   const p = userSchema.safeParse(input);
-  if (!p.success) back("/manager/employees", "error", p.error.issues[0].message);
+  if (!p.success) back("/settings/users", "error", p.error.issues[0].message);
   const d = p.data!;
   const existing = id ? await prisma.user.findUnique({ where: { id } }) : null;
-  if (id && !existing) back("/manager/employees", "error", "That employee no longer exists.");
-  if (!admin && existing?.role === "ADMIN") back("/manager/employees", "error", "Only an admin can edit an admin account.");
+  if (id && !existing) back("/settings/users", "error", "That employee no longer exists.");
+  if (!admin && existing?.role === "ADMIN") back("/settings/users", "error", "Only an admin can edit an admin account.");
   const password = String(formData.get("password") ?? "");
   const contact = parseContact(formData);
-  if (!contact.ok) back("/manager/employees", "error", contact.error);
+  if (!contact.ok) back("/settings/users", "error", contact.error);
   const data = {
     ...contact.value!,
     name: d.name,
@@ -84,23 +84,23 @@ export async function saveUser(formData: FormData) {
   };
   try {
     if (id) {
-      if (password && password.length < 8) back("/manager/employees", "error", "Password must be at least 8 characters.");
+      if (password && password.length < 8) back("/settings/users", "error", "Password must be at least 8 characters.");
       await prisma.user.update({ where: { id }, data: { ...data, ...(password ? { passwordHash: await bcrypt.hash(password, 10) } : {}) } });
       if (existing!.active && !data.active) await clearAvatar(id); // deactivated: the picture goes back to the pool
     } else {
-      if (password.length < 8) back("/manager/employees", "error", "Set a temporary password of at least 8 characters.");
+      if (password.length < 8) back("/settings/users", "error", "Set a temporary password of at least 8 characters.");
       await prisma.user.create({ data: { ...data, passwordHash: await bcrypt.hash(password, 10) } });
     }
   } catch (e: any) {
-    if (e?.code === "P2002") back("/manager/employees", "error", "That email is already in use.");
+    if (e?.code === "P2002") back("/settings/users", "error", "That email is already in use.");
     throw e;
   }
-  revalidatePath("/manager/employees");
+  revalidatePath("/settings/users");
   // Drive: a new active employee gets a folder; a rename or a change of Active status updates the folder. Drive trouble never blocks the save.
   let driveNote = "";
   if (!existing && data.active) driveNote = (await syncOne(d.name, true)).message;
   else if (existing && (existing.name !== d.name || existing.active !== data.active)) driveNote = (await syncOne(d.name, data.active, { oldName: existing.name, create: data.active })).message;
-  back("/manager/employees", "ok", `Saved ${d.name}.${driveNote ? ` ${driveNote}` : ""}`);
+  back("/settings/users", "ok", `Saved ${d.name}.${driveNote ? ` ${driveNote}` : ""}`);
 }
 
 /** Terminate an employee: they can no longer sign in, their history stays for payroll, and their Drive folder moves to "Employees - Terminated". */
@@ -108,24 +108,24 @@ export async function terminateUser(formData: FormData) {
   const me = await requireManager();
   const id = String(formData.get("id") ?? "");
   const user = await prisma.user.findUnique({ where: { id } });
-  if (!user) back("/manager/employees", "error", "That employee no longer exists.");
+  if (!user) back("/settings/users", "error", "That employee no longer exists.");
   const u = user!;
-  if (u.id === me.id) back("/manager/employees", "error", "You can't terminate your own account.");
-  if (u.role === "ADMIN" && !isAdmin(me)) back("/manager/employees", "error", "Only an admin can terminate an admin account.");
-  if (u.role === "ADMIN" && u.active && (await prisma.user.count({ where: { role: "ADMIN", active: true } })) <= 1) back("/manager/employees", "error", "That's the only active admin, so it can't be terminated.");
-  if (!u.active) back("/manager/employees", "error", `${u.name} is already terminated.`);
+  if (u.id === me.id) back("/settings/users", "error", "You can't terminate your own account.");
+  if (u.role === "ADMIN" && !isAdmin(me)) back("/settings/users", "error", "Only an admin can terminate an admin account.");
+  if (u.role === "ADMIN" && u.active && (await prisma.user.count({ where: { role: "ADMIN", active: true } })) <= 1) back("/settings/users", "error", "That's the only active admin, so it can't be terminated.");
+  if (!u.active) back("/settings/users", "error", `${u.name} is already terminated.`);
   await prisma.user.update({ where: { id }, data: { active: false } });
   await clearAvatar(id); // the picture goes back to the pool
-  revalidatePath("/manager/employees");
+  revalidatePath("/settings/users");
   const drive = await syncOne(u.name, false, { create: false });
-  back("/manager/employees", drive.ok ? "ok" : "error", `${u.name} was terminated and can no longer sign in. Their hours and pay history are kept for payroll reports. ${drive.message}`);
+  back("/settings/users", drive.ok ? "ok" : "error", `${u.name} was terminated and can no longer sign in. Their hours and pay history are kept for payroll reports. ${drive.message}`);
 }
 
 /** Repair button: make every employee's Drive folder match their status. */
 export async function syncDriveFolders() {
   await requireManager();
   const r = await syncAll();
-  back("/manager/employees", r.ok ? "ok" : "error", r.message);
+  back("/settings/users", r.ok ? "ok" : "error", r.message);
 }
 
 /* ---------- time-off decisions (admin only) ---------- */

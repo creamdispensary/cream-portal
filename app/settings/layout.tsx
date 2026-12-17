@@ -1,12 +1,12 @@
 import SettingsTabs from "@/components/SettingsTabs";
-import { requireAdmin } from "@/lib/auth";
+import { isAdmin, requireManager } from "@/lib/auth";
 
 export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
-  await requireAdmin();
+  const u = await requireManager();
   return (
     <>
       <h1>Settings</h1>
-      <SettingsTabs />
+      <SettingsTabs admin={isAdmin(u)} />
       {children}
     </>
   );
