@@ -13,8 +13,6 @@ const tabs: readonly (readonly [string, string, IconName])[] = [
   ["/manager/notes", "Notes To File", "pencil"],
   ["/manager/employees", "Employees", "users"],
   ["/manager/settings", "Payroll Settings", "card"],
-  ["/manager/clock-location", "Clock-in Location", "shield"],
-  ["/manager/health", "System Health", "pulse"],
 ];
 
 export default function ManagerTabs({ admin }: { admin: boolean }) {

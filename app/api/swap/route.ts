@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/auth";
-import { createSwap, mySwapShifts } from "@/lib/swaps";
+import { createPickup, createSwap, mySwapShifts } from "@/lib/swaps";
 import { isValidDate } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,12 @@ export async function POST(req: NextRequest) {
   if (!me) return NextResponse.json({ error: "Sign in first." }, { status: 401 });
   const b = await req.json().catch(() => null);
   const theirSid = String(b?.theirSid ?? ""), mySid = String(b?.mySid ?? "");
+  if (b?.pickup && theirSid) {
+    const r = await createPickup({ id: me.id, name: me.name, email: me.email }, theirSid, String(b?.note ?? ""));
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+    revalidatePath("/");
+    return NextResponse.json({ message: r.message });
+  }
   if (!theirSid || !mySid) return NextResponse.json({ error: "Pick one of your shifts to give in return." }, { status: 400 });
   const r = await createSwap({ id: me.id, name: me.name, email: me.email }, theirSid, mySid, String(b?.note ?? ""));
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });

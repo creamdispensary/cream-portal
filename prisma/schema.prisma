@@ -287,6 +287,7 @@ model ShiftSwap {
   myDesc           String    @default("")
   theirDesc        String    @default("")
   note             String    @default("")
+  kind             String    @default("SWAP") // SWAP (trade) | PICKUP (just take the shift: the my* fields are empty)
   status           String    @default("PENDING_PARTNER") // PENDING_PARTNER | PENDING_MANAGER | APPROVED | DENIED | DECLINED | CANCELLED
   partnerDecidedAt DateTime?
   decidedById      String?

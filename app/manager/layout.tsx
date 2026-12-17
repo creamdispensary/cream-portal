@@ -5,7 +5,7 @@ export default async function ManagerLayout({ children }: { children: React.Reac
   const u = await requireManager();
   return (
     <>
-      <h1>Manager {isAdmin(u) ? "(Admin)" : "(View + time cards)"}</h1>
+      <h1>Scheduling & Payroll {isAdmin(u) ? "(Admin)" : "(View + time cards)"}</h1>
       <ManagerTabs admin={isAdmin(u)} />
       {children}
     </>

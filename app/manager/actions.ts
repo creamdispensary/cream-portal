@@ -400,7 +400,7 @@ export async function deleteShift(formData: FormData) {
 export async function sendTestAlert() {
   const admin = await requireAdmin();
   const r = await raiseAlert({ key: `test-${Date.now()}`, title: "Test alert from the CREAM portal", detail: `Sent by ${admin.name}. If you can read this, alerts reach you.`, severity: "info", repeatMin: 0 });
-  back("/manager/health", r.delivered.length ? "ok" : "error", r.delivered.length ? `Test alert delivered by: ${r.delivered.join(", ")}.` : "The test alert was NOT delivered by any channel. Set up phone push (NTFY_TOPIC) or Microsoft email.");
+  back("/settings/health", r.delivered.length ? "ok" : "error", r.delivered.length ? `Test alert delivered by: ${r.delivered.join(", ")}.` : "The test alert was NOT delivered by any channel. Set up phone push (NTFY_TOPIC) or Microsoft email.");
 }
 
 /** Sends a real email to the signed-in admin (and Cc all managers) so Microsoft email can be proven working. */
@@ -411,18 +411,18 @@ export async function sendTestEmail() {
     "Test email from the CREAM portal",
     `<p>This is a test sent by <strong>${esc(admin.name)}</strong>. If you can read it, time-off emails will reach you: the person asking gets one, and every manager gets a copy.</p>`,
   );
-  back("/manager/health", status === "SENT" ? "ok" : "error", status === "SENT" ? `Test email sent to ${admin.email} and the other managers.` : emailNote(status));
+  back("/settings/health", status === "SENT" ? "ok" : "error", status === "SENT" ? `Test email sent to ${admin.email} and the other managers.` : emailNote(status));
 }
 
 export async function backupNow() {
   await requireAdmin();
   try {
     const b = await runBackup();
-    back("/manager/health", "ok", `Backup saved: ${b.file.split("/").pop()} (${Math.round(b.bytes / 1024)} KB)${(await import("@/lib/driveCore")).driveConfigured() ? " and copied to Google Drive" : ""}.`);
+    back("/settings/health", "ok", `Backup saved: ${b.file.split("/").pop()} (${Math.round(b.bytes / 1024)} KB)${(await import("@/lib/driveCore")).driveConfigured() ? " and copied to Google Drive" : ""}.`);
   } catch (e) {
     if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e;
     if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e;
-    back("/manager/health", "error", `Backup failed: ${e instanceof Error ? e.message : e}`);
+    back("/settings/health", "error", `Backup failed: ${e instanceof Error ? e.message : e}`);
   }
 }
 
@@ -433,17 +433,17 @@ export async function excelNow() {
     const b = await runExcel();
     const { driveConfigured } = await import("@/lib/driveCore");
     if (driveConfigured()) { const m = await import("@/lib/monitor"); await m.runDrive(); }
-    back("/manager/health", "ok", `Excel saved: ${b.file.split("/").pop()} (${Math.round(b.bytes / 1024)} KB)${(await import("@/lib/driveCore")).driveConfigured() ? " and copied to Google Drive" : ""}.`);
+    back("/settings/health", "ok", `Excel saved: ${b.file.split("/").pop()} (${Math.round(b.bytes / 1024)} KB)${(await import("@/lib/driveCore")).driveConfigured() ? " and copied to Google Drive" : ""}.`);
   } catch (e) {
     if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e;
-    back("/manager/health", "error", `Excel save failed: ${e instanceof Error ? e.message : e}`);
+    back("/settings/health", "error", `Excel save failed: ${e instanceof Error ? e.message : e}`);
   }
 }
 
 export async function runChecksNow() {
   await requireAdmin();
   const ok = await tick();
-  back("/manager/health", ok ? "ok" : "error", ok ? "All checks passed." : "A check failed. Alerts were sent; see the list below.");
+  back("/settings/health", ok ? "ok" : "error", ok ? "All checks passed." : "A check failed. Alerts were sent; see the list below.");
 }
 
 /* ---------- shift swaps (any manager or admin can decide) ---------- */
@@ -496,7 +496,7 @@ export async function retryManualNote(formData: FormData) {
 }
 
 /* ---------- clock-in location (Admin only) ---------- */
-const LOC = "/manager/clock-location";
+const LOC = "/settings/clock-location";
 
 /** Use the connection this admin is on right now as the store's, and (optionally) switch the rule on. */
 export async function addStoreConnection(formData: FormData) {

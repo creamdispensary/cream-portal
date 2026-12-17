@@ -145,7 +145,7 @@ export async function submitTimeOff(input: TimeOffInput): Promise<{ ok: boolean;
     <strong>Submitted 2+ weeks in advance:</strong> ${d.twoWeeks ? "Yes" : "No"}</p>
     <table cellpadding="6" border="1" style="border-collapse:collapse"><tr><th>Day</th><th>Shift</th>${u.ptoEnabled ? "<th>Use PTO?</th>" : ""}<th>Note</th></tr>${rows}</table>
     <p><strong>Reason:</strong> ${esc(d.reason)}</p>
-    <p>${esc(u.name)} will get another email when it is approved or denied. Managers can review it in the portal under Manager &gt; Time Off.</p>`;
+    <p>${esc(u.name)} will get another email when it is approved or denied. Managers can review it in the portal under Scheduling &amp; Payroll &gt; Time Off.</p>`;
   await mailRequesterAndManagers(u.email, `Time-off request submitted: ${u.name} (${fmtDateLong(today)})`, html);
   revalidatePath("/");
   return { ok: true };

@@ -73,6 +73,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
   const [swapOpts, setSwapOpts] = useState<{ id: string; label: string }[] | null>(null); // my shifts I could offer (view mode)
   const [swapMine, setSwapMine] = useState("");
   const [swapNote, setSwapNote] = useState("");
+  const [swapKind, setSwapKind] = useState<"swap" | "take">("swap");
   const [swapDone, setSwapDone] = useState(""); // confirmation shown after a swap request is sent
   const [ptoHours, setPtoHours] = useState<string | null>(null); // set while the "how many PTO hours?" box is open
   const [form, setForm] = useState({ start: "", end: "", label: "" });
@@ -133,7 +134,7 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setPopErr("");
     setPtoHours(null);
-    setSwapOpts(null); setSwapMine(""); setSwapNote(""); setSwapDone("");
+    setSwapOpts(null); setSwapMine(""); setSwapNote(""); setSwapDone(""); setSwapKind("swap");
     if (mode === "view" && day.date >= today && cell.k === "work" && person.userId !== viewerId) fetch(`/api/swap?week=${day.date}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { setSwapOpts(j.shifts ?? []); setSwapMine(j.shifts?.[0]?.id ?? ""); }).catch(() => setSwapOpts([]));
     setForm({ start: hhmm(cell.sm), end: hhmm(cell.em), label: cell.k === "work" && cell.text ? cell.text : "" });
     setPicked({ person, day, slot, cell, x: Math.max(8, Math.min(r.left, window.innerWidth - 300)), y: Math.min(r.bottom + 4, window.innerHeight - 330) });
@@ -152,9 +153,9 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
     return true;
   };
   const sendSwap = async () => {
-    if (!picked?.cell.sid || !swapMine) return;
+    if (!picked?.cell.sid || (swapKind === "swap" && !swapMine)) return;
     setBusy(true); setPopErr("");
-    const r = await fetch("/api/swap", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theirSid: picked.cell.sid, mySid: swapMine, note: swapNote }) });
+    const r = await fetch("/api/swap", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(swapKind === "take" ? { theirSid: picked.cell.sid, pickup: true, note: swapNote } : { theirSid: picked.cell.sid, mySid: swapMine, note: swapNote }) });
     const j = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) { setPopErr(j.error ?? "Couldn't send that request."); return; }
@@ -300,23 +301,37 @@ export default function WeekBoard({ today, mode = "view", weekStart, hideNav = f
 
           {mode === "view" && swapDone && (
             <div className="msg ok" role="status" style={{ margin: ".4rem 0" }}>
-              <strong>✓ Swap request sent.</strong> {swapDone}
+              <strong>✓ Request sent.</strong> {swapDone}
               <div style={{ marginTop: ".5rem" }}><button type="button" onClick={() => setPicked(null)}>Done</button></div>
             </div>
           )}
           {mode === "view" && !swapDone && swappable(picked.person, picked.day, picked.cell) && (
             <div className="wk-menu">
-              <strong>Request a shift swap</strong>
-              <span className="muted">{picked.person.name} would take one of your shifts from this same week, and you would take this one. {picked.person.name} accepts first, then a manager approves.</span>
-              {swapOpts === null ? <span className="muted">Loading your shifts…</span> : swapOpts.length === 0 ? <span className="muted">You have no shifts in that same week (Mon to Sun) that can be swapped. Swaps are only allowed within one week.</span> : (
+              <strong>{swapKind === "take" ? "Ask to take this shift" : "Request a shift swap"}</strong>
+              <div role="radiogroup" aria-label="Swap or take" style={{ display: "flex", gap: ".5rem", flexWrap: "wrap" }}>
+                <label style={{ display: "inline-flex", gap: ".4rem", alignItems: "center" }}><input type="radio" name="swapkind" checked={swapKind === "swap"} onChange={() => setSwapKind("swap")} />Swap (I give one of my shifts)</label>
+                <label style={{ display: "inline-flex", gap: ".4rem", alignItems: "center" }}><input type="radio" name="swapkind" checked={swapKind === "take"} onChange={() => setSwapKind("take")} />Just take it (nothing in return)</label>
+              </div>
+              {swapKind === "take" ? (
                 <>
-                  <label>{picked.person.name} takes my shift:
-                    <select value={swapMine} onChange={(e) => setSwapMine(e.target.value)}>
-                      {swapOpts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                    </select>
-                  </label>
+                  <span className="muted">You would take this shift from {picked.person.name} and give nothing back. {picked.person.name} agrees first, then a manager approves.</span>
                   <label>Note (optional)<input value={swapNote} maxLength={300} onChange={(e) => setSwapNote(e.target.value)} /></label>
-                  <button type="button" disabled={busy || !swapMine} onClick={sendSwap}>Send swap request</button>
+                  <button type="button" disabled={busy} onClick={sendSwap}>Ask to take this shift</button>
+                </>
+              ) : (
+                <>
+                  <span className="muted">{picked.person.name} would take one of your shifts from this same week, and you would take this one. {picked.person.name} accepts first, then a manager approves.</span>
+                  {swapOpts === null ? <span className="muted">Loading your shifts…</span> : swapOpts.length === 0 ? <span className="muted">You have no shifts in that same week (Mon to Sun) that can be swapped. Swaps are only allowed within one week. You can still choose “Just take it”.</span> : (
+                    <>
+                      <label>{picked.person.name} takes my shift:
+                        <select value={swapMine} onChange={(e) => setSwapMine(e.target.value)}>
+                          {swapOpts.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                        </select>
+                      </label>
+                      <label>Note (optional)<input value={swapNote} maxLength={300} onChange={(e) => setSwapNote(e.target.value)} /></label>
+                      <button type="button" disabled={busy || !swapMine} onClick={sendSwap}>Send swap request</button>
+                    </>
+                  )}
                 </>
               )}
             </div>

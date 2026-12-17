@@ -62,3 +62,15 @@ describe("helpers", () => {
   });
   it("treats both pending states as open", () => expect(OPEN_SWAP).toEqual(["PENDING_PARTNER", "PENDING_MANAGER"]));
 });
+
+describe("pick-up (take a shift, give nothing back)", () => {
+  const theirs = row("ben", "2026-12-21", "CLOSE", 840, 1320);
+  it("allows taking a shift on an empty day", () => {
+    expect(swapIssues({ requesterId: "ana", partnerId: "ben", mine: null, theirs, others: [theirs], marked: false, blocked: [], today: "2026-12-16" }).problems).toEqual([]);
+  });
+  it("blocks a double-booking for the person taking it, and past days", () => {
+    const clash = row("ana", "2026-12-21", "OPEN", 540, 900);
+    expect(swapIssues({ requesterId: "ana", partnerId: "ben", mine: null, theirs, others: [theirs, clash], marked: false, blocked: [], today: "2026-12-16" }).problems.length).toBeGreaterThan(0);
+    expect(swapIssues({ requesterId: "ana", partnerId: "ben", mine: null, theirs, others: [theirs], marked: false, blocked: [], today: "2026-12-30" }).problems.length).toBeGreaterThan(0);
+  });
+});

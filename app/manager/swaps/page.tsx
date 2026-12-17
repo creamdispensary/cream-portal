@@ -20,7 +20,7 @@ export default async function Swaps({ searchParams }: { searchParams: { error?: 
     <>
       <Flash error={searchParams.error} ok={searchParams.ok} />
       <section className="card">
-        <h2><Icon name="users" size={22} />Swaps waiting for a manager</h2>
+        <h2><Icon name="users" size={22} />Swaps and pick-ups waiting for a manager</h2>
         <p className="muted">Both employees have agreed. Any manager or admin can approve. Approving moves the two shifts on the calendar, and hours and reports follow. Everyone is emailed.</p>
         {waiting.length === 0 ? <p>Nothing waiting.</p> : (
           <table>
@@ -29,7 +29,7 @@ export default async function Swaps({ searchParams }: { searchParams: { error?: 
               {waiting.map((s, n) => (
                 <tr key={s.id}>
                   <td>{fmtDateTime(s.createdAt)}</td>
-                  <td><b>{s.requester.name}</b></td><td>{s.myDesc}</td>
+                  <td><b>{s.requester.name}</b></td><td>{s.kind === "PICKUP" ? <span className="muted">Nothing (pick-up)</span> : s.myDesc}</td>
                   <td><b>{s.partner.name}</b></td><td>{s.theirDesc}{s.note ? <div className="muted">“{s.note}”</div> : null}{warnings[n]?.length ? <div style={{ color: "var(--red, #C92A27)", fontWeight: 600 }}>⚠ {warnings[n].join(" ")}</div> : null}</td>
                   <td>
                     <form action={decideSwapAction} style={{ display: "grid", gap: 6 }}>
@@ -52,7 +52,7 @@ export default async function Swaps({ searchParams }: { searchParams: { error?: 
         <>
           <section className="card">
             <h2><Icon name="hourglass" size={22} />Waiting for the other employee</h2>
-            <ul>{early.map((s) => <li key={s.id}>{s.requester.name} asked {s.partner.name}: {s.myDesc} for {s.theirDesc}</li>)}</ul>
+            <ul>{early.map((s) => <li key={s.id}>{s.kind === "PICKUP" ? `${s.requester.name} asked to take ${s.partner.name}'s shift: ${s.theirDesc}` : `${s.requester.name} asked ${s.partner.name}: ${s.myDesc} for ${s.theirDesc}`}</li>)}</ul>
           </section>
           <hr className="sep" />
         </>
@@ -66,7 +66,7 @@ export default async function Swaps({ searchParams }: { searchParams: { error?: 
               {history.map((s) => (
                 <tr key={s.id}>
                   <td>{fmtDateTime(s.createdAt)}</td>
-                  <td>{s.requester.name} gives {s.myDesc}; {s.partner.name} gives {s.theirDesc}</td>
+                  <td>{s.kind === "PICKUP" ? `${s.requester.name} takes ${s.theirDesc} from ${s.partner.name} (pick-up)` : `${s.requester.name} gives ${s.myDesc}; ${s.partner.name} gives ${s.theirDesc}`}</td>
                   <td>{SWAP_STATUS_LABEL[s.status] ?? s.status}{s.managerComments ? ` — ${s.managerComments}` : ""}</td>
                   <td>{s.decidedByName}{s.decidedAt ? ` · ${fmtDateTime(s.decidedAt)}` : ""}</td>
                 </tr>
