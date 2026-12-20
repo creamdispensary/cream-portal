@@ -58,7 +58,8 @@ export function parseTimeRange(text: string): { startMin: number; endMin: number
   return { startMin, endMin };
 }
 
-function parseWeek(text: string, yearHint: number | null): { start: string; end: string } | null {
+/** `yearHint` = the year the week starts in; `endYearHint` = the year it ends in when the header says "2026 - 2027". */
+export function parseWeek(text: string, yearHint: number | null, endYearHint: number | null = null): { start: string; end: string } | null {
   const m = text.match(/([A-Za-z]+)\.?\s+(\d{1,2})\s*[-–]\s*(?:([A-Za-z]+)\.?\s+)?(\d{1,2})/);
   if (!m || yearHint === null) return null;
   const sm = MONTHS.findIndex((x) => x.startsWith(m[1].toLowerCase().slice(0, 3)));
@@ -66,7 +67,7 @@ function parseWeek(text: string, yearHint: number | null): { start: string; end:
   if (sm < 0 || em < 0) return null;
   const p = (n: number) => String(n).padStart(2, "0");
   const start = `${yearHint}-${p(sm + 1)}-${p(Number(m[2]))}`;
-  const endYear = em < sm ? yearHint + 1 : yearHint;
+  const endYear = em < sm ? (endYearHint && endYearHint > yearHint ? endYearHint : yearHint + 1) : yearHint; // a week that crosses New Year ends in the next year
   const end = `${endYear}-${p(em + 1)}-${p(Number(m[4]))}`;
   return isValidDate(start) && isValidDate(end) ? { start, end } : null;
 }
@@ -178,15 +179,19 @@ export function parsePage(text: TextItem[], fills: Fill[], pageNo = 1): ParsedSc
   const near = (a: number, b: number, tol = 3) => Math.abs(a - b) <= tol;
   const yearLabel = text.find((t) => /^year:?$/i.test(t.str));
   let year: number | null = null;
+  let endYear: number | null = null;
   if (yearLabel) {
-    const yi = text.find((t) => near(t.y, yearLabel.y, 3) && t.x > yearLabel.x && /^\d{4}$/.test(t.str));
-    if (yi) year = Number(yi.str);
+    // "Year: 2026" or "Year: 2026 - 2027" (a week that crosses New Year); the words may come as one piece or several
+    const wl = text.find((t) => /^week:?$/i.test(t.str) && near(t.y, yearLabel.y, 3) && t.x > yearLabel.x);
+    const line = joinLine(text.filter((t) => near(t.y, yearLabel.y, 3) && t.x > yearLabel.x && (!wl || t.x < wl.x)));
+    const ys = (line.match(/\b(20\d{2})\b/g) ?? []).map(Number);
+    if (ys.length) { year = ys[0]; endYear = ys.length > 1 ? ys[1] : null; }
   }
   const weekLabel = text.find((t) => /^week:?$/i.test(t.str));
   let range: { start: string; end: string } | null = null;
   if (weekLabel) {
     const line = joinLine(text.filter((t) => near(t.y, weekLabel.y, 3) && t.x > weekLabel.x));
-    range = parseWeek(line, year);
+    range = parseWeek(line, year, endYear);
   }
   if (!range) {
     warnings.push(prefix + "Could not read the Year / Week header. Expected e.g. 'Year: 2026' and 'Week: November 30 - December 6'.");

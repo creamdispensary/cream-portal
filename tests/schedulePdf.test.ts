@@ -69,3 +69,18 @@ describe("CREAM_Schedule_wk2.pdf (week of Nov 23 - 29, 2026) with a PTO day", as
     ]);
   });
 });
+
+describe("a week that crosses New Year (Year: 2026 - 2027)", async () => {
+  const [week] = await parseSchedulePdf(readFileSync(path.join(__dirname, "fixtures/CREAM_Schedule_newyear.pdf")));
+  it("reads Dec 28 - Jan 3 across the two years", () => {
+    expect(week.weekStart).toBe("2026-12-28");
+    expect(week.weekEnd).toBe("2027-01-03");
+    expect(week.warnings).toEqual([]);
+    expect(week.employees.length).toBe(9);
+    expect([...new Set(week.shifts.map((s) => s.date))].sort()).toEqual(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"]);
+  });
+  it("keeps Ericka's per-day roles", () => {
+    const e = week.shifts.filter((s) => s.name === "Ericka");
+    expect(new Set(e.map((s) => s.jobTitle)).size).toBeGreaterThan(1);
+  });
+});
