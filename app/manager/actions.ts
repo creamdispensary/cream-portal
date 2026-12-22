@@ -6,7 +6,7 @@ import { z } from "zod";
 import { isAdmin, requireAdmin, requireManager } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { clearAvatar } from "@/lib/avatars";
-import { splitAudience, validateMessage } from "@/lib/messagesCore";
+import { parsePostAt, splitAudience, validateMessage } from "@/lib/messagesCore";
 import { DEVICE_COOKIE, gateSettings, newDevice, requestContext, setGateOn, setStoreIps } from "@/lib/clockGate";
 import { cookies } from "next/headers";
 import { notify } from "@/lib/notify";
@@ -556,10 +556,31 @@ export async function postMessage(formData: FormData) {
   const everyone = await prisma.user.findMany({ where: { active: true }, select: { id: true } });
   const v = validateMessage(formData.get("body"), splitAudience(String(formData.get("audience") ?? "")), new Set(everyone.map((u: { id: string }) => u.id)));
   if (!v.ok) return back("/messages", "error", v.error);
-  await prisma.message.create({ data: { body: v.body, audience: v.audience, authorId: me.id, authorName: me.name } });
+  const when = parsePostAt(formData.get("when"), formData.get("postDate"), formData.get("postTime"));
+  if (!when.ok) return back("/messages", "error", when.error);
+  await prisma.message.create({ data: { body: v.body, audience: v.audience, authorId: me.id, authorName: me.name, postAt: when.postAt } });
   revalidatePath("/");
   revalidatePath("/messages");
-  return back("/messages", "ok", "Posted. It now shows at the top of their dashboards until you take it down.");
+  return back("/messages", "ok", when.postAt ? `Scheduled for ${fmtDateTime(when.postAt)}. It will appear on their dashboards then, and stays until you take it down.` : "Posted. It now shows at the top of their dashboards until you take it down.");
+}
+
+/** Scheduled (not yet live) messages: post it right now. */
+export async function postScheduledNow(formData: FormData) {
+  await requireManager();
+  const id = String(formData.get("id") ?? "");
+  await prisma.message.updateMany({ where: { id, takenDownAt: null, postAt: { gt: new Date() } }, data: { postAt: null } });
+  revalidatePath("/");
+  revalidatePath("/messages");
+  return back("/messages", "ok", "Posted now. It shows on their dashboards.");
+}
+
+/** Scheduled (not yet live) messages: cancel and remove. */
+export async function cancelScheduledMessage(formData: FormData) {
+  await requireManager();
+  const id = String(formData.get("id") ?? "");
+  await prisma.message.deleteMany({ where: { id, takenDownAt: null, postAt: { gt: new Date() } } });
+  revalidatePath("/messages");
+  return back("/messages", "ok", "Cancelled. It will not be posted.");
 }
 
 export async function takeDownMessage(formData: FormData) {

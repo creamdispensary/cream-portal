@@ -107,3 +107,26 @@ describe("assigning a task to several managers", () => {
     expect(planAssignees(["b", "c"], "a")).toEqual({ updateTo: "b", createFor: ["c"] });
   });
 });
+
+import { isLiveAt, parsePostAt } from "../lib/messagesCore";
+describe("scheduling a message", () => {
+  const now = new Date("2026-12-22T16:00:00Z"); // 11:00 AM New York
+  it("posts right away by default", () => {
+    expect(parsePostAt("now", "", "", now)).toEqual({ ok: true, postAt: null });
+  });
+  it("schedules a future New York time", () => {
+    const r = parsePostAt("later", "2026-12-24", "09:30", now);
+    expect(r.ok && r.postAt?.toISOString()).toBe("2026-12-24T14:30:00.000Z");
+  });
+  it("rejects past times, bad input and dates over a year out", () => {
+    expect(parsePostAt("later", "2026-12-22", "10:00", now).ok).toBe(false);
+    expect(parsePostAt("later", "", "10:00", now).ok).toBe(false);
+    expect(parsePostAt("later", "2026-12-24", "25:00", now).ok).toBe(false);
+    expect(parsePostAt("later", "2028-12-24", "10:00", now).ok).toBe(false);
+  });
+  it("is live only once its time has come", () => {
+    expect(isLiveAt(null, now)).toBe(true);
+    expect(isLiveAt(new Date("2026-12-23T00:00:00Z"), now)).toBe(false);
+    expect(isLiveAt(new Date("2026-12-22T15:00:00Z"), now)).toBe(true);
+  });
+});

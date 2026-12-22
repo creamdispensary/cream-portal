@@ -332,6 +332,7 @@ model Message {
   createdAt   DateTime      @default(now())
   takenDownAt DateTime?
   takenDownBy String?
+  postAt      DateTime? // null = shown right away; a future time = scheduled (shows from then on)
   acks        MessageAck[]
 
   @@index([takenDownAt, createdAt])
