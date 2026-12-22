@@ -2,13 +2,10 @@ import { describe, expect, it } from "vitest";
 import { canSeeDrivePath, cleanDriveName, exportPlan, fmtFileSize, inlineSafe, isPortalName, isProtected, fileKind } from "../lib/driveCore";
 
 describe("Files page rules", () => {
-  it("hides HR & Employee Records (and everything inside) from non-admins", () => {
-    expect(canSeeDrivePath(["HR & Employee Records"], false)).toBe(false);
-    expect(canSeeDrivePath(["HR & Employee Records", "Employees - Active", "Jane"], false)).toBe(false);
-    expect(canSeeDrivePath(["HR & Employee Records", "Employees - Active"], true)).toBe(true);
-    expect(canSeeDrivePath(["CREAM Portal", "HR & Employee Records", "x"], false)).toBe(false);
+  it("lets every manager and admin see all folders, HR & Employee Records included", () => {
+    expect(canSeeDrivePath(["HR & Employee Records"], false)).toBe(true);
+    expect(canSeeDrivePath(["HR & Employee Records", "Employees - Active", "Jane"], false)).toBe(true);
     expect(canSeeDrivePath(["Schedules"], false)).toBe(true);
-    expect(canSeeDrivePath([], false)).toBe(true);
   });
   it("formats sizes", () => {
     expect(fmtFileSize("188416")).toBe("184 KB");

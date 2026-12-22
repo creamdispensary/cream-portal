@@ -49,7 +49,6 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
         <span className={`fl-cico k-${fileKind(e.mimeType, e.name)}`}><Icon name={e.isFolder ? "folder" : "list"} size={e.isFolder ? 22 : 44} />{!e.isFolder && <em>{FILE_KIND_LABEL[fileKind(e.mimeType, e.name)]}</em>}</span>
         <span className="fl-cname"><span className="fl-nm">{e.name}</span>{!e.isFolder && <small>{when(e.modifiedTime)} · {fmtFileSize(e.size)}</small>}</span>
       </a>
-      {e.isFolder && e.name === "HR & Employee Records" && <span className="fl-lock"><Icon name="lock" size={12} />Admins only</span>}
       <span className="fl-cmenu"><FileRowMenu id={e.id} name={e.name} isFolder={e.isFolder} locked={isPortalName(e.name)} /></span>
     </div>
   );
@@ -101,7 +100,6 @@ export default async function Files({ searchParams }: { searchParams: { f?: stri
                     <span className={e.isFolder ? "fl-ico fl-folder" : "fl-ico"}><Icon name={e.isFolder ? "folder" : "list"} size={22} /></span>
                     <span className="fl-nm">{e.name}</span>
                   </a>
-                  {e.isFolder && e.name === "HR & Employee Records" && <span className="fl-lock"><Icon name="lock" size={12} />Admins only</span>}
                 </span>
                 <span className="fl-owner" role="cell">{e.owner ?? "—"}</span>
                 <span className="fl-mod" role="cell">{when(e.modifiedTime)}</span>

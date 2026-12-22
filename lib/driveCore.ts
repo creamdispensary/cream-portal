@@ -67,8 +67,8 @@ export function scheduleFileName(start: string, end: string): string {
   return `${range} (${year}).pdf`;
 }
 
-/** Files page: a folder is hidden from non-admins when it is (or sits anywhere inside) HR & Employee Records. `names` = names below the top of the Drive. */
-export const canSeeDrivePath = (names: string[], admin: boolean) => admin || !names.includes(HR_FOLDERS.root);
+/** Files page: who may see a path. Right now every Manager and Admin sees everything; this is the one place to restrict a folder again. */
+export const canSeeDrivePath = (_names: string[], _admin: boolean) => true; // every Manager and Admin can see the whole Drive, HR & Employee Records included
 
 export function fmtFileSize(bytes: number | string | undefined | null): string {
   const n = Number(bytes);
