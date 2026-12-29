@@ -27,7 +27,7 @@ export default async function Timecards({ searchParams }: { searchParams: { star
   const today = todayNY();
   const users = await prisma.user.findMany({ where: { active: true }, orderBy: { name: "asc" } });
   const valid = searchParams.start && searchParams.end && isValidDate(searchParams.start) && isValidDate(searchParams.end) && searchParams.start <= searchParams.end;
-  const range = valid ? { start: searchParams.start!, end: searchParams.end! } : { start: mondayOf(today), end: today }; // default: this week, Monday through today
+  const range = valid ? { start: searchParams.start!, end: searchParams.end! } : { start: mondayOf(today), end: addDays(mondayOf(today), 6) }; // default: this whole week (Mon-Sun), so sick/PTO on upcoming shifts shows
   const [from, to] = rangeBoundsUtc(range.start, range.end);
   const [entries, sick, simCount, uploads, autoPto] = await Promise.all([
     prisma.timeEntry.findMany({ where: { clockIn: { gte: from, lt: to } }, orderBy: { clockIn: "asc" } }),
@@ -43,7 +43,7 @@ export default async function Timecards({ searchParams }: { searchParams: { star
   const wk = mondayOf(range.start);
   const prev = { start: addDays(wk, -7), end: addDays(wk, -1) };
   const next = { start: addDays(wk, 7), end: addDays(wk, 13) };
-  const thisWeek = { start: mondayOf(today), end: today };
+  const thisWeek = { start: mondayOf(today), end: addDays(mondayOf(today), 6) };
   const period = payPeriodFor(today);
 
   const cards: Card[] = users.map((u) => {
@@ -52,6 +52,7 @@ export default async function Timecards({ searchParams }: { searchParams: { star
     return {
       id: u.id,
       name: u.name,
+      hasMarks: sick.some((x: { userId: string; kind: string }) => x.userId === u.id && (x.kind === "SICK" || x.kind === "PTO")) || autoPto.some((x) => x.userId === u.id),
       totalLabel: fmtHms(secs),
       ptoLabel: fmtHms((sick.filter((x: { userId: string; kind: string }) => x.userId === u.id && x.kind === "PTO").reduce((a: number, x: { hours: number }) => a + x.hours, 0) + autoPto.filter((x) => x.userId === u.id).reduce((a, x) => a + x.hours, 0)) * 3600),
       sickLabel: fmtHms(sick.filter((x: { userId: string; kind: string }) => x.userId === u.id && x.kind === "SICK").reduce((a: number, x: { hours: number }) => a + x.hours, 0) * 3600),
