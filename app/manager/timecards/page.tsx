@@ -45,6 +45,7 @@ export default async function Timecards({ searchParams }: { searchParams: { star
   const next = { start: addDays(wk, 7), end: addDays(wk, 13) };
   const thisWeek = { start: mondayOf(today), end: addDays(mondayOf(today), 6) };
   const period = payPeriodFor(today);
+  const prevPeriod = shiftPayPeriod(period, -1);
 
   const cards: Card[] = users.map((u) => {
     const mine = entries.filter((e) => e.userId === u.id);
@@ -82,6 +83,7 @@ export default async function Timecards({ searchParams }: { searchParams: { star
           <Link className="btn ghost" href={`/manager/timecards?start=${prev.start}&end=${prev.end}`}>‹ Prev week</Link>
           <Link className="btn ghost" href={`/manager/timecards?start=${next.start}&end=${next.end}`}>Next week ›</Link>
           <Link className="btn ghost" href={`/manager/timecards?start=${thisWeek.start}&end=${thisWeek.end}`}>This week</Link>
+          <Link className="btn ghost" href={`/manager/timecards?start=${prevPeriod.start}&end=${prevPeriod.end}`}>Prior pay period</Link>
           <Link className="btn ghost" href={`/manager/timecards?start=${period.start}&end=${period.end}`}>Pay period</Link>
         </form>
         <TimeCardsView cards={cards} everyone={users.map((u) => ({ id: u.id, name: u.name }))} returnTo={returnTo} admin={isAdmin(me)} />
