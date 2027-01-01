@@ -34,3 +34,33 @@ describe("Note To File", () => {
     expect(manualNoteFileName("2026-12-01", "2026-12-06", "151405")).toBe("Note to File - Incident 2026-12-01 - Written 2026-12-06 151405.pdf");
   });
 });
+
+import { warningLabel, warningLines } from "../lib/noteToFileCore";
+describe("Warnings", () => {
+  const base = { employeeName: "John Walker", position: "BudTend.", incidentDate: "2026-12-01", noteDate: "2026-12-06", managerName: "Heinrich", description: "Late 40 minutes.", actionTaken: "", futureNotes: "", warningType: "WRITTEN", policy: "Attendance", priorWarnings: "", improvement: "On time every shift, starting now.", consequences: "Final warning." };
+  it("needs policy, improvement and consequences (consequences optional when verbal)", () => {
+    expect(validateManualNote(base, "2026-12-06")).toMatchObject({ ok: true });
+    expect(validateManualNote({ ...base, policy: "" }, "2026-12-06")).toMatchObject({ ok: false });
+    expect(validateManualNote({ ...base, improvement: "" }, "2026-12-06")).toMatchObject({ ok: false });
+    expect(validateManualNote({ ...base, consequences: "" }, "2026-12-06")).toMatchObject({ ok: false });
+    expect(validateManualNote({ ...base, warningType: "VERBAL", consequences: "" }, "2026-12-06")).toMatchObject({ ok: true });
+    expect(validateManualNote({ ...base, warningType: "BOGUS" }, "2026-12-06")).toMatchObject({ ok: false });
+  });
+  it("lays out the standard form with signature lines and a second page", () => {
+    const t = warningLines(base).map((l) => l.text);
+    expect(t).toContain("CREAM  -  EMPLOYEE WARNING NOTICE");
+    expect(t).toContain("Written Warning");
+    expect(t).toContain("None on record.");
+    expect(t.some((x) => x.startsWith("Employee signature:"))).toBe(true);
+    expect(t.some((x) => x.startsWith("Manager signature:"))).toBe(true);
+    expect(t).toContain("\f");
+  });
+  it("names the file by type, builds a multi-page PDF, and plain notes are unchanged", () => {
+    expect(manualNoteFileName("2026-12-01", "2026-12-06", "101010", "FINAL")).toMatch(/^Final Written Warning - Incident/);
+    expect(manualNoteFileName("2026-12-01", "2026-12-06", "101010")).toMatch(/^Note to File - Incident/);
+    expect(warningLabel("")).toBe("");
+    const pdf = manualNotePdf(base);
+    expect(pdf.toString("latin1")).toContain("/Count 2");
+    expect(validateManualNote({ ...ok, policy: "x", warningType: "" }, "2026-12-06")).toMatchObject({ ok: true, value: { policy: "" } });
+  });
+});

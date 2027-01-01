@@ -317,6 +317,14 @@ model NoteToFile {
   driveStatus   String   @default("PENDING") // PENDING | SAVED | FAILED
   driveError    String   @default("")
   driveFile     String   @default("")
+  // Warnings (verbal / written). warningType "" = an ordinary Note To File.
+  warningType   String   @default("") // "" | VERBAL | WRITTEN | SECOND | FINAL
+  policy        String   @default("")
+  priorWarnings String   @default("")
+  improvement   String   @default("")
+  consequences  String   @default("")
+  signedFile    String   @default("") // scanned, signed copy saved in the employee's Note To Files folder
+  signedAt      DateTime?
 
   @@index([createdAt])
   @@index([userId])

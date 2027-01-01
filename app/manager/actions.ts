@@ -14,7 +14,7 @@ import { randomUUID } from "crypto";
 import { appendJournal, purgeEntryFromJournal } from "@/lib/journal";
 import { guarded } from "@/lib/safeWrite";
 import { decideSwap } from "@/lib/swaps";
-import { validateManualNote } from "@/lib/noteToFileCore";
+import { validateManualNote, warningLabel } from "@/lib/noteToFileCore";
 import { saveManualNoteToDrive } from "@/lib/notesToFile";
 import { trashEmployeeNote } from "@/lib/drive";
 import { driveConfigured } from "@/lib/driveCore";
@@ -465,7 +465,7 @@ export async function createNoteToFile(formData: FormData) {
   const row = await prisma.noteToFile.create({ data: { ...v.value, userId: user!.id, createdById: me.id, createdByName: me.name } });
   const r = await saveManualNoteToDrive(row.id);
   revalidatePath("/manager/notes");
-  back("/manager/notes", r.ok ? "ok" : "error", `Note To File created for ${user!.name}. ${r.message}`);
+  back("/manager/notes", r.ok ? "ok" : "error", `${warningLabel(v.value.warningType) || "Note To File"} created for ${user!.name}. ${r.message}${v.value.warningType ? " Open the PDF to print it for signing, then upload the signed copy." : ""}`);
 }
 
 /** Deletes a note: its PDF goes to Google Drive's Trash (recoverable there for 30 days), then the note leaves the portal's list. */
@@ -482,6 +482,9 @@ export async function deleteNoteToFile(formData: FormData) {
       // keep the note so the delete can be tried again, rather than leaving an orphaned PDF in Drive
       return back("/manager/notes", "error", `Not deleted: Google Drive could not remove the PDF (${(e instanceof Error ? e.message : String(e)).slice(0, 120)}). Try again in a minute.`);
     }
+  }
+  if (n.signedFile && driveConfigured()) {
+    try { await trashEmployeeNote(n.employeeName, n.signedFile.split("/").pop() ?? ""); drive += " Its signed copy was moved to the Trash too."; } catch { /* the PDF is already handled; a stray scan can be removed in Files */ }
   }
   await prisma.noteToFile.delete({ where: { id: n.id } });
   revalidatePath("/manager/notes");

@@ -9,7 +9,7 @@ type Row = ManualNote & { id: string; createdAt: Date };
 /** The PDF and file name for a saved note (same bytes every time, so it can be downloaded or retried). */
 export function noteFileFor(n: Row) {
   const p = nyParts(n.createdAt);
-  return { pdf: manualNotePdf(n), file: manualNoteFileName(n.incidentDate, n.noteDate, `${pad(p.h)}${pad(p.min)}${pad(p.s)}`) };
+  return { pdf: manualNotePdf(n), file: manualNoteFileName(n.incidentDate, n.noteDate, `${pad(p.h)}${pad(p.min)}${pad(p.s)}`, n.warningType ?? "") };
 }
 
 /** Saves the note's PDF into the employee's "Note To Files" Drive folder and records whether that worked. */

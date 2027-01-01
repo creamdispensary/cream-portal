@@ -83,9 +83,18 @@ const pdfText = (s: string) => s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201
 export function buildPdf(lines: { text: string; bold?: boolean }[]): Buffer {
   const W = 612, H = 792, left = 64, top = 730, lead = 17, perPage = 38;
   const rows: { t: string; bold: boolean; size: number }[] = [];
-  for (const l of lines) for (const w of wrap(l.text, l.bold ? 60 : 88)) rows.push({ t: w, bold: !!l.bold, size: l.bold ? 13 : 11 });
+  for (const l of lines) {
+    if (l.text === "\f") { rows.push({ t: "\f", bold: false, size: 11 }); continue; } // "\f" = start a new page
+    for (const w of wrap(l.text, l.bold ? 60 : 88)) rows.push({ t: w, bold: !!l.bold, size: l.bold ? 13 : 11 });
+  }
   const pages: typeof rows[] = [];
-  for (let i = 0; i < rows.length; i += perPage) pages.push(rows.slice(i, i + perPage));
+  let cur: typeof rows = [];
+  for (const r of rows) {
+    if (r.t === "\f") { if (cur.length) { pages.push(cur); cur = []; } continue; }
+    cur.push(r);
+    if (cur.length === perPage) { pages.push(cur); cur = []; }
+  }
+  if (cur.length) pages.push(cur);
   if (pages.length === 0) pages.push([]);
 
   const objs: string[] = [];
